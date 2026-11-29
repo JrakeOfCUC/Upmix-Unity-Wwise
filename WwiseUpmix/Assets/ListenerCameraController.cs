@@ -18,8 +18,23 @@ public sealed class ListenerCameraController : MonoBehaviour
         pitch = Mathf.DeltaAngle(0f, angles.x);
     }
 
+    private bool wasSpatialEditing;
+
     private void Update()
     {
+        if (stemPlayer != null && stemPlayer.SpatialEditing)
+        {
+            wasSpatialEditing = true;
+            return;
+        }
+        if (wasSpatialEditing)
+        {
+            wasSpatialEditing = false;
+            Vector3 angles = transform.eulerAngles;
+            yaw = angles.y;
+            pitch = Mathf.DeltaAngle(0f, angles.x);
+        }
+
         if (Input.GetKeyDown(KeyCode.Escape))
         {
             if (stemPlayer != null)

@@ -1,6 +1,9 @@
 .mac-export/
 /Builds/
 /音源分离/
+/AudioSeparation-Demo/
+/Tools/AudioSeparation-Demo/
+/Upmix-full-2026-11-2/
 *.zip
 **/[Ll]ibrary/
 **/[Tt]emp/
@@ -30,6 +33,8 @@
 *.wav.meta
 *.mp3
 *.mp3.meta
+*.flac
+*.flac.meta
 *.exe
 *.exe.meta
 *.log

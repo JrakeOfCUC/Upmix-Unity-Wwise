@@ -9,14 +9,18 @@ public sealed partial class SpatialStemPlayer
     private const int PickerClosed = -2;
     private int picker = PickerClosed;
     private int effectsRow = -1;
-    private bool editing;
     private int sourceTrack, selected;
     private Vector2 editorScroll;
     private string layoutPath;
 
     private void UpdateLayoutPath()
     {
-        layoutPath = SpatialLayout.DefaultPath(Application.persistentDataPath, layoutSong.ToString());
+        layoutPath = SpatialLayout.DefaultPath(Application.persistentDataPath, layoutSong);
+    }
+
+    private static float InterfaceScale()
+    {
+        return Mathf.Clamp(Mathf.Min(Screen.width / 1060f, Screen.height / 710f), 0.65f, 2.5f);
     }
 
     private static float EffectSlider(string label, float value, float min, float max, bool percent = false)
@@ -29,23 +33,74 @@ public sealed partial class SpatialStemPlayer
         return next;
     }
 
+    private bool DrawVenuePresetButtons()
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("场地预设", GUILayout.Width(70));
+        bool hall = GUILayout.Button(!hallPreset && venuePreset == 1 ? "音乐厅（已选）" : "音乐厅");
+        bool concert = GUILayout.Button(!hallPreset && venuePreset == 2 ? "演唱会（已选）" : "演唱会");
+        bool hallB = GUILayout.Button(hallPreset ? "音乐厅 B（已选）" : "音乐厅 B");
+        GUILayout.EndHorizontal();
+        if (hall) { ApplyVenuePreset(1); return true; }
+        if (concert) { ApplyVenuePreset(2); return true; }
+        if (hallB)
+        {
+            InstallLayout(MakeHallLayout(layoutSong), layoutSong, false);
+            return true;
+        }
+        return false;
+    }
+
+    private Vector2 pickerScroll;
+
     private void OnGUI()
     {
-        if (!MixerOpen)
+        if (editMode == PlaybackMode && !MixerOpen)
         {
             sourceMap.Draw(stems, minimapRadius, hallPreset);
             return;
         }
+
+        Matrix4x4 matrix = GUI.matrix;
+        int depth = GUI.depth;
+        float scale = InterfaceScale();
+        GUI.matrix = matrix * Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+        try
+        {
+            if (editMode != PlaybackMode)
+            {
+                GUI.depth = -100;
+                DrawEditor();
+            }
+            else if (importOpen)
+            {
+                GUI.depth = -100;
+                DrawImportPanel();
+            }
+            else DrawPlaybackMenu();
+        }
+        finally
+        {
+            GUI.matrix = matrix;
+            GUI.depth = depth;
+        }
+    }
+
+    private void DrawPlaybackMenu()
+    {
         int previousDepth = GUI.depth;
         GUI.depth = -100;
         var previousColor = GUI.color;
-        GUI.color = new Color(0.06f, 0.08f, 0.11f, 0.95f);
-        GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = new Color(0.06f, 0.08f, 0.11f, 0.85f);
+        float scale = InterfaceScale();
+        float screenWidth = Screen.width / scale;
+        float screenHeight = Screen.height / scale;
+        GUI.DrawTexture(new Rect(0, 0, screenWidth, screenHeight), Texture2D.whiteTexture);
         GUI.color = previousColor;
 
-        float width = Mathf.Min(620f, Screen.width - 12f);
-        float height = Mathf.Min(540f, Screen.height - 12f);
-        var area = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
+        float width = Mathf.Min(820f, screenWidth - 20f);
+        float height = Mathf.Min(640f, screenHeight - 20f);
+        var area = new Rect((screenWidth - width) / 2f, (screenHeight - height) / 2f, width, height);
         GUILayout.BeginArea(area, GUI.skin.window);
         GUILayout.Label("分轨混音    ·    Esc 返回场景");
         bool active = IsPlaying;
@@ -64,33 +119,54 @@ public sealed partial class SpatialStemPlayer
         if (GUILayout.Button("暂停")) SetPaused(true);
         GUI.enabled = wasEnabled;
         GUILayout.EndHorizontal();
-        editing = GUILayout.Toggle(editing, "空间音源编辑 · " + Songs[(int)layoutSong].Title, GUI.skin.button);
-        if (editing && catalog != null)
+        GUI.enabled = wasEnabled && catalog != null;
+        DrawVenuePresetButtons();
+        if (GUILayout.Button("空间音源编辑 · " + SongTitle(layoutSong), GUILayout.Height(28f)))
         {
-            DrawEditor();
-            GUILayout.EndArea();
-            GUI.depth = previousDepth;
-            return;
+            EnterEditor();
+            GUIUtility.ExitGUI();
         }
+        GUI.enabled = wasEnabled;
+        GUILayout.BeginHorizontal();
         if (GUILayout.Button("整首换歌")) picker = WholeSong;
-        if (picker != PickerClosed)
+        if (GUILayout.Button("导入新歌", GUILayout.Width(140f)))
         {
+            OpenImportPanel();
+            GUIUtility.ExitGUI();
+        }
+        GUILayout.EndHorizontal();
+        if (picker != PickerClosed && songLibrary != null)
+        {
+            GUILayout.BeginHorizontal();
             GUILayout.Label(picker == WholeSong ? "选择整首歌曲" : "选择分轨 · " + stems[picker].label);
+            if (GUILayout.Button("＋ 导入新歌", GUILayout.Width(110f)))
+            {
+                picker = PickerClosed;
+                OpenImportPanel();
+                GUIUtility.ExitGUI();
+            }
+            GUILayout.EndHorizontal();
             int position = active && picker != WholeSong ? Position() : 0;
-            for (int j = 0; j < Songs.Length; j++)
+            var list = songLibrary.AllSongs;
+            float pickerHeight = Mathf.Min(190f, ((list.Count + 1) / 2) * 28f + 12f);
+            pickerScroll = GUILayout.BeginScrollView(pickerScroll, GUILayout.Height(pickerHeight));
+            for (int j = 0; j < list.Count; j++)
             {
                 if (j % 2 == 0) GUILayout.BeginHorizontal();
-                Song song = (Song)j;
-                GUI.enabled = wasEnabled && (picker == WholeSong ||
-                    (picker >= 0 && EventFor(stems[picker], song) != null &&
-                     position >= 0 && position < Songs[j].DurationMs && stems[picker].song != song));
-                if (GUILayout.Button(Songs[j].Title))
+                SongRecord song = list[j];
+                bool enabled = wasEnabled && (picker == WholeSong ||
+                    (picker >= 0 && EventFor(stems[picker], song.id) != null &&
+                     position >= 0 && position < song.durationMs && stems[picker].song != song.id));
+                GUI.enabled = enabled;
+                string label = song.isUserSong ? $"{song.title} [用户]" : song.title;
+                if (GUILayout.Button(label))
                 {
-                    SwitchSong(picker, song);
+                    SwitchSong(picker, song.id);
                     picker = PickerClosed;
                 }
-                if (j % 2 == 1) GUILayout.EndHorizontal();
+                if (j % 2 == 1 || j == list.Count - 1) GUILayout.EndHorizontal();
             }
+            GUILayout.EndScrollView();
             GUI.enabled = wasEnabled;
             if (GUILayout.Button("关闭选曲")) picker = PickerClosed;
         }
@@ -113,7 +189,7 @@ public sealed partial class SpatialStemPlayer
             var stem = stems[i];
             GUILayout.BeginHorizontal(GUILayout.Height(32f));
             GUILayout.Label(stem.label, GUILayout.Width(64f));
-            if (GUILayout.Button(Songs[(int)stem.song].Title, GUILayout.Width(130f))) picker = i;
+            if (GUILayout.Button(SongTitle(stem.song), GUILayout.Width(130f))) picker = i;
             if (EventFor(stem, stem.song) == null)
             {
                 GUILayout.Label("本曲无此分轨");
@@ -163,80 +239,12 @@ public sealed partial class SpatialStemPlayer
         }
         if (GUILayout.Button("恢复初始布局"))
         {
-            var layout = new SpatialLayout { version = 2, song = layoutSong.ToString(),
-                objects = Array.ConvertAll(defaultLayout.objects, e => new SpatialLayout.Entry {
-                    track = e.track, sourceSong = layoutSong.ToString(), position = e.position }) };
-            InstallLayout(layout, layoutSong, false);
+            venuePreset = 0;
+            InstallLayout(BuildDefaultLayout(layoutSong), layoutSong, false);
             GUIUtility.ExitGUI();
         }
         GUILayout.EndHorizontal();
         GUILayout.Label(hallPreset ? "当前：音乐厅 B · 器乐默认静音 · 8 个固定空间返回" : "当前：普通布局");
         if (hallPreset) GUILayout.Label("E1/E2：侧前反射；R1—R4：侧后混响；R5/R6：上方混响");
-    }
-
-    private void DrawEditor()
-    {
-        editorScroll = GUILayout.BeginScrollView(editorScroll);
-        DrawHallPresetControls();
-        GUILayout.Label("从当前曲目的分轨新建音源");
-        sourceTrack = GUILayout.SelectionGrid(sourceTrack, Array.ConvertAll(catalog, s => s.label), 4);
-        Stem template = catalog[sourceTrack];
-        bool enabled = GUI.enabled;
-        GUI.enabled = enabled && EventFor(template, layoutSong) != null;
-        if (GUILayout.Button("新建空间音源"))
-        {
-            var entry = new SpatialLayout.Entry { track = template.eventName, sourceSong = layoutSong.ToString(),
-                position = Camera.main != null ? Camera.main.transform.position + Camera.main.transform.forward * 2 : Vector3.zero };
-            InstallLayout(new SpatialLayout { version = 1, song = layoutSong.ToString(), objects = new[] { entry } }, layoutSong, true);
-            GUIUtility.ExitGUI();
-        }
-        GUI.enabled = enabled;
-        GUILayout.Label($"空间对象（{stems.Length}）");
-        if (stems.Length > 0)
-        {
-            selected = GUILayout.SelectionGrid(selected, sourceMap.Legend, 4);
-            Transform emitter = stems[selected].emitter.transform;
-            Vector3 p = emitter.position;
-            emitter.position = new Vector3(Axis("X", p.x), Axis("Y", p.y), Axis("Z", p.z));
-            if (GUILayout.Button("移除选中对象"))
-            {
-                RemoveTrack(selected);
-                GUIUtility.ExitGUI();
-            }
-        }
-        GUILayout.Label("当前曲目布局文件（JSON）");
-        layoutPath = GUILayout.TextField(layoutPath);
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("保存布局"))
-        {
-            try
-            {
-                CaptureLayout().Save(layoutPath);
-                switchError = "布局已保存。";
-            }
-            catch (Exception ex) { switchError = ex.Message; }
-        }
-        if (GUILayout.Button("导入布局"))
-        {
-            try
-            {
-                InstallLayout(SpatialLayout.Load(layoutPath), layoutSong, false);
-            }
-            catch (Exception ex) { switchError = ex.Message; }
-
-            GUIUtility.ExitGUI();
-        }
-        GUILayout.EndHorizontal();
-        if (switchError != null) GUILayout.Label(switchError);
-        GUILayout.EndScrollView();
-    }
-
-    private static float Axis(string label, float value)
-    {
-        GUILayout.BeginHorizontal();
-        GUILayout.Label($"{label}  {value:F2} m", GUILayout.Width(100));
-        float next = GUILayout.HorizontalSlider(value, Mathf.Min(-20, value), Mathf.Max(20, value));
-        GUILayout.EndHorizontal();
-        return next;
     }
 }

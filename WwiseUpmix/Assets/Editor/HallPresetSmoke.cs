@@ -147,7 +147,7 @@ public class HallPresetSmoke
         Require((bool)Call(player, "InstallLayout", saved, song, false, true), "Paused application failed");
         Require((bool)Field(player, "paused"), "Preset lost paused state");
         Pump();
-        var secondSong = Enum.ToObject(song.GetType(), 1);
+        var secondSong = "SeeYouAgain";
         Call(player, "SwitchSong", 0, secondSong);
         var switched = (Array)Field(player, "stems");
         Require(switched.GetValue(0).GetType().GetField("song").GetValue(switched.GetValue(0)).Equals(secondSong),

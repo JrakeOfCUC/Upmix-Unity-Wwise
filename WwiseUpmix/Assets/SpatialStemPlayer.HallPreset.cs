@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
@@ -10,13 +11,28 @@ public sealed partial class SpatialStemPlayer
     private GameObject[] hallReturns;
     private HallSendBuffer hallSends;
 
-    private SpatialLayout MakeHallLayout(Song song)
+    private SpatialLayout MakeHallLayout(string songId)
     {
-        var entries = new SpatialLayout.Entry[HallStage.Length];
-        for (int i = 0; i < entries.Length; i++)
-            entries[i] = new SpatialLayout.Entry { track = HallStage[i].Track,
-                sourceSong = song.ToString(), position = HallStage[i].Position, muted = HallStage[i].Muted };
-        return new SpatialLayout { version = 2, song = song.ToString(), objects = entries, hallPreset = true };
+        SongRecord info = songLibrary != null ? songLibrary.FindById(songId) : null;
+        var entries = new List<SpatialLayout.Entry>(HallStage.Length);
+        for (int i = 0; i < HallStage.Length; i++)
+        {
+            string role = SongRecord.RoleFromEvent(HallStage[i].Track);
+            if (info != null && !info.HasRole(role)) continue;
+            bool muted = HallStage[i].Muted;
+            if (string.Equals(role, "Instrumental", StringComparison.OrdinalIgnoreCase) &&
+                info != null && !info.muteInstrumentalByDefault &&
+                info.roles != null && info.roles.Length <= 2)
+                muted = false;
+            entries.Add(new SpatialLayout.Entry
+            {
+                track = HallStage[i].Track,
+                sourceSong = songId,
+                position = HallStage[i].Position,
+                muted = muted
+            });
+        }
+        return new SpatialLayout { version = 2, song = songId, objects = entries.ToArray(), hallPreset = true };
     }
 
     private bool PrepareHall()

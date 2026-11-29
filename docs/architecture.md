@@ -15,12 +15,26 @@ flowchart LR
     Player --> Bank[LoadedSoundBank]
     Player --> Effects[StemEffects]
     Player --> Mac[MacOutputSelector]
+    Player --> Library[SongLibrary]
+    Player --> Import[SongImportService]
+    Player --> Picker[NativeFilePicker]
+    Import --> Library
+    Import --> Settings[ImportSettings]
+    Import --> Matcher[StemRoleMatcher]
+    Import --> Bank
+    Matcher --> Wav[WavHeaderReader]
+    Library --> Bank
     Mac --> Bank
     Player --> Wwise[Wwise Unity integration]
     Mac --> Wwise
     Bank --> Wwise
     Wwise --> Native[Platform audio engine]
     Build[build_song_banks.py] --> Songs[song_catalog.py]
+    UserBuild[build_user_song.py] --> Inspector[stem_inspector.py]
+    UserBuild --> Build
+    UserBuild --> AuthorFX
+    UserBuild --> Hall
+    UserBuild --> XML
     Build --> AuthorFX[stem_effects.py]
     Build --> Hall[spatial_hall_banks.py]
     Build --> Publish[bank_publication.py]
@@ -42,7 +56,8 @@ MacOutputSelector compiles only in the macOS standalone player. The mixer, sourc
 
 | Change | Authority and consumers | Compatibility contract |
 |---|---|---|
-| Song availability, title, duration, harmony, bank/event naming | Edit `SONGS` in `song_catalog.py`, then run `python song_catalog.py`. The bank builder reads the entries directly. The generated player catalog supplies inspector and runtime labels. | Explicit enum ordinals in scenes, enum names in saved layouts, default bank with unsuffixed events. Source-folder titles can differ from display names. |
+| Song availability, title, duration, harmony, bank/event naming | Edit `SONGS` in `song_catalog.py`, then run `python song_catalog.py`. Runtime combines built-in entries with persisted user songs in `SongLibrary` (`<persistentDataPath>/UserSongs/library.json`). | Explicit enum ordinals in scenes, string song IDs (`WoBuNanGuo`..`XiangShanSheGu` and `usr_*`) in runtime and saved layouts. Partial-stem songs create emitters only for present roles and avoid default Instrumental/sub-stem overlap. |
+| User song import & separation | `build_user_song.py` + `stem_inspector.py` author isolated single-song SoundBanks and portable song packages. Unity `SongImportService`, `StemRoleMatcher`, `WavHeaderReader`, `ImportSettings`, `NativeFilePicker`, and `SpatialStemPlayer.Import` manage stem-folder import, `AudioSeparation-Demo` CLI/GUI separation, and Wwise-free package import. | `LoadedSoundBank.RegisterBasePath` adds `UserSongs/SoundBanks/<Platform>` without modifying `Init.bnk`. Songs register in `library.json` only after bank generation/copy and Wwise load verification succeed. |
 | Three-band EQ and two ordinary rooms | Edit `stem_effects.py`, then run `python stem_effects.py`. Its bindings supply the sliders, RTPC names and room bus selection. | The XML writer sets the Wwise filter types, ranges and curves. Runtime EQ uses the three components of a Vector3. |
 | Hall stage, returns and bus identity | Edit `hall_design.py`, then run `python hall_design.py`. Runtime records include stage mute, world coordinates, stable return bus, layer and gain. The hall builder consumes the same return ordering. | Two early returns followed by six late returns. The design manifest and v1/v2 player layout JSON have distinct consumers and schemas. Rebuild documentation figures with `python docs/spatial-layout/render_layout.py`. |
 | Playback and mix state | SpatialStemPlayer owns the live stem array. Each stem holds its emitter, song, playing ID, mix settings and event identity. The component stages replacements before committing them, and handles callback, seek, pause and pruning. | Only the original serialized stem fields belong to the scene. Per-song and per-track changes preserve their distinct timing rules. |

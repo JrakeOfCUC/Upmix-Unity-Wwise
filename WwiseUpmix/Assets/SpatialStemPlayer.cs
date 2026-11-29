@@ -35,7 +35,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         [NonSerialized] public bool muted;
         [NonSerialized] public bool solo;
         [NonSerialized] public string label;
-        [NonSerialized] public Song song;
+        [NonSerialized] public string song;
         [NonSerialized] public uint playingId;
         [NonSerialized] public Vector3 eqDb;
         [NonSerialized] public bool bypassEq;
@@ -45,7 +45,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
     [SerializeField] private Stem[] stems;
     [SerializeField, Min(0.1f), InspectorName("小地图半径（米）")]
     private float minimapRadius = 6f;
-    private readonly Dictionary<Song, LoadedSoundBank> loadedBanks = new Dictionary<Song, LoadedSoundBank>();
+    private readonly Dictionary<string, LoadedSoundBank> loadedBanks = new Dictionary<string, LoadedSoundBank>(StringComparer.Ordinal);
     private const int WholeSong = -1;
     private string switchError;
     private bool IsPlaying => catalog != null && Array.Exists(stems, stem => stem.playingId != 0);
@@ -53,59 +53,131 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
     private int roomPreset;
     private bool bypassEffects;
     private bool bypassRoom;
+    private int venuePreset;
+    private SongLibrary songLibrary;
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
     private readonly MacOutputSelector outputSelector = new MacOutputSelector();
 #endif
 
+    private static SongRecord[] BuildBuiltInSongRecords()
+    {
+        var records = new SongRecord[Songs.Length];
+        for (int i = 0; i < Songs.Length; i++)
+        {
+            var info = Songs[i];
+            var roles = new List<string>(8);
+            foreach (string role in SongLibrary.AllRoleNames)
+            {
+                if (role == "Harmony" && !info.HasHarmony) continue;
+                roles.Add(role);
+            }
+            records[i] = new SongRecord
+            {
+                id = ((Song)i).ToString(),
+                title = info.Title,
+                durationMs = info.DurationMs,
+                bank = info.Bank,
+                eventSuffix = info.EventSuffix,
+                roles = roles.ToArray(),
+                muteInstrumentalByDefault = false,
+                isUserSong = false,
+            };
+        }
+        return records;
+    }
+
+    private void InitializeSongLibrary(string customRoot = null)
+    {
+        string root = string.IsNullOrEmpty(customRoot) ? SongLibrary.DefaultRoot() : customRoot;
+        string platform = AkBasePathGetter.GetPlatformName();
+        songLibrary = new SongLibrary(root, platform, BuildBuiltInSongRecords());
+        if (AkUnitySoundEngine.IsInitialized())
+            songLibrary.EnsureBasePathRegistered();
+    }
+
     private void Start()
     {
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+        AkWwiseInitializationSettings.Instance.SuspendAudioDuringFocusLoss = false;
+        Application.runInBackground = true;
+        // Wwise may have suspended before Start if macOS launched us in the background.
+        if (!Application.isFocused && AkUnitySoundEngine.IsInitialized())
+            AkUnitySoundEngine.WakeupFromSuspend();
+#endif
+        InitializeSongLibrary();
+        string initialSongId = startupSong.ToString();
         for (int i = 0; i < stems.Length; i++)
         {
             var marker = stems[i].emitter.GetComponentInChildren<SpatialStemLabel>();
             stems[i].label = marker != null ? marker.DisplayName : stems[i].emitter.name;
-            stems[i].song = startupSong;
+            stems[i].song = initialSongId;
             stems[i].roomSend = 0.12f;
         }
 
-        sourceMap.Refresh(stems);
         catalog = (Stem[])stems.Clone();
-        layoutSong = startupSong;
+        layoutSong = initialSongId;
         defaultLayout = CaptureLayout();
         initialMinimapRadius = minimapRadius;
+
+        // Ensure only emitters for roles the startup song actually has remain active.
+        var initialSong = songLibrary.FindById(initialSongId);
+        if (initialSong != null && initialSong.roles != null && initialSong.roles.Length < stems.Length)
+        {
+            var filtered = new List<Stem>(stems.Length);
+            for (int i = 0; i < stems.Length; i++)
+            {
+                if (EventFor(stems[i], initialSongId) != null) filtered.Add(stems[i]);
+                else Retire(stems[i]);
+            }
+            stems = filtered.ToArray();
+        }
+
+        sourceMap.Refresh(stems);
         UpdateLayoutPath();
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
         outputSelector.Initialize();
         MixerOpen = true;
 #else
-        if (LoadSong(startupSong)) PlayFromStart();
+        if (LoadSong(initialSongId)) PlayFromStart();
 #endif
     }
 
-    private static string EventFor(Stem stem, Song song)
+    private string SongTitle(string songId) => songLibrary != null ? songLibrary.DisplayTitle(songId) : (songId ?? string.Empty);
+
+    private string EventFor(Stem stem, string songId)
     {
-        var info = Songs[(int)song];
-        if (stem.eventName == "Play_Stem_Harmony" && !info.HasHarmony) return null;
-        return info.EventSuffix.Length == 0 ? stem.eventName : stem.eventName + info.EventSuffix;
+        var info = songLibrary != null ? songLibrary.FindById(songId) : null;
+        return info != null ? info.EventNameFor(stem.eventName) : null;
     }
 
-    private bool LoadSong(Song song)
+    private bool LoadSong(string songId)
     {
-        if (loadedBanks.ContainsKey(song)) return true;
-        var bank = LoadedSoundBank.Load(Songs[(int)song].Bank, out var result);
-        if (bank == null)
+        if (string.IsNullOrEmpty(songId)) return false;
+        if (loadedBanks.ContainsKey(songId)) return true;
+        var info = songLibrary != null ? songLibrary.FindById(songId) : null;
+        if (info == null)
         {
-            switchError = $"无法加载《{Songs[(int)song].Title}》：{result}";
+            switchError = $"曲库中未找到曲目：{songId}";
             Debug.LogError(switchError, this);
             return false;
         }
-        loadedBanks.Add(song, bank);
+        if (info.isUserSong) songLibrary.EnsureBasePathRegistered();
+        var bank = LoadedSoundBank.Load(info.bank, out var result);
+        if (bank == null)
+        {
+            switchError = $"无法加载《{info.title}》：{result}";
+            Debug.LogError(switchError, this);
+            return false;
+        }
+        loadedBanks.Add(songId, bank);
         return true;
     }
 
-    private void ReleaseBank(Song song)
+    private void ReleaseBank(string songId)
     {
-        loadedBanks[song].Dispose();
-        loadedBanks.Remove(song);
+        if (!loadedBanks.TryGetValue(songId, out var bank)) return;
+        bank.Dispose();
+        loadedBanks.Remove(songId);
     }
 
     private int Position()
@@ -116,19 +188,22 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         return -1;
     }
 
-    private uint Post(Stem stem, Song song)
+    private uint Post(Stem stem, string songId)
     {
-        return AkUnitySoundEngine.PostEvent(EventFor(stem, song), stem.emitter,
+        string evt = EventFor(stem, songId);
+        if (evt == null) return 0;
+        return AkUnitySoundEngine.PostEvent(evt, stem.emitter,
             (uint)AkCallbackType.AK_EndOfEvent,
             OnStemEnded, null);
     }
 
     // The caller owns any nonzero ID, including a post whose seek failed.
-    private bool TryPostAt(Stem stem, Song song, int position, out uint id)
+    private bool TryPostAt(Stem stem, string songId, int position, out uint id)
     {
-        id = Post(stem, song);
-        if (id == 0 || position < 0 || position >= Songs[(int)song].DurationMs) return false;
-        if (position > 0 && AkUnitySoundEngine.SeekOnEvent(EventFor(stem, song),
+        var info = songLibrary.FindById(songId);
+        id = Post(stem, songId);
+        if (info == null || id == 0 || position < 0 || position >= info.durationMs) return false;
+        if (position > 0 && AkUnitySoundEngine.SeekOnEvent(EventFor(stem, songId),
                 stem.emitter, position, false, id) != AKRESULT.AK_Success) return false;
         if (paused) AkUnitySoundEngine.ExecuteActionOnPlayingID(AkActionOnEventType.AkActionOnEventType_Pause, id);
         return true;
@@ -146,9 +221,9 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         var next = (Stem[])stems.Clone();
         for (int i = 0; i < stems.Length; i++)
         {
-            Song song = stems[i].song;
-            if (EventFor(stems[i], song) == null) continue;
-            if (!LoadSong(song) || (next[i].playingId = Post(stems[i], song)) == 0)
+            string songId = stems[i].song;
+            if (EventFor(stems[i], songId) == null) continue;
+            if (!LoadSong(songId) || (next[i].playingId = Post(stems[i], songId)) == 0)
             {
                 StopStems(next);
                 switchError = switchError ?? $"无法播放{stems[i].label}";
@@ -160,38 +235,63 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         ApplyMix();
     }
 
-    private void SwitchSong(int target, Song song)
+    private SpatialLayout BuildDefaultLayout(string songId)
+    {
+        SongRecord info = songLibrary != null ? songLibrary.FindById(songId) : null;
+        var entries = new List<SpatialLayout.Entry>(defaultLayout.objects.Length);
+        for (int i = 0; i < defaultLayout.objects.Length; i++)
+        {
+            var def = defaultLayout.objects[i];
+            string role = SongRecord.RoleFromEvent(def.track);
+            if (info != null && !info.HasRole(role)) continue;
+            bool muteInst = info != null && info.muteInstrumentalByDefault &&
+                string.Equals(role, "Instrumental", StringComparison.OrdinalIgnoreCase);
+            entries.Add(new SpatialLayout.Entry
+            {
+                track = def.track,
+                sourceSong = songId,
+                position = def.position,
+                muted = muteInst
+            });
+        }
+        return new SpatialLayout { version = 2, song = songId, objects = entries.ToArray() };
+    }
+
+    private void SwitchSong(int target, string songId)
     {
         switchError = null;
+        var info = songLibrary != null ? songLibrary.FindById(songId) : null;
+        if (info == null)
+        {
+            switchError = $"曲库中未找到曲目：{songId}";
+            return;
+        }
         if (target == WholeSong)
         {
-            var layout = new SpatialLayout { version = 1, song = song.ToString(), objects = new SpatialLayout.Entry[defaultLayout.objects.Length] };
-            for (int i = 0; i < layout.objects.Length; i++)
-                layout.objects[i] = new SpatialLayout.Entry { track = catalog[i].eventName, sourceSong = layout.song,
-                    position = defaultLayout.objects[i].position };
-            if (hallPreset) layout = MakeHallLayout(song);
-            if (InstallLayout(layout, song, false, false))
+            SpatialLayout layout = hallPreset ? MakeHallLayout(songId) : BuildDefaultLayout(songId);
+            if (InstallLayout(layout, songId, false, false))
             {
-                layoutSong = song;
+                layoutSong = songId;
                 UpdateLayoutPath();
+                if (!hallPreset && venuePreset != 0) ApplyVenuePreset(venuePreset);
             }
             return;
         }
-        if (!LoadSong(song)) return;
+        if (!LoadSong(songId)) return;
         bool active = IsPlaying;
         int position = active ? Position() : 0;
         uint next = 0;
-        if (position < 0 || position >= Songs[(int)song].DurationMs)
+        if (position < 0 || position >= info.durationMs)
             switchError = "无法在当前播放位置接入这条分轨。";
-        else if (active && EventFor(stems[target], song) != null &&
-                 !TryPostAt(stems[target], song, position, out next))
+        else if (active && EventFor(stems[target], songId) != null &&
+                 !TryPostAt(stems[target], songId, position, out next))
             switchError = $"无法切换{stems[target].label}。";
 
         if (switchError == null)
         {
             if (stems[target].playingId != 0) AkUnitySoundEngine.StopPlayingID(stems[target].playingId);
             stems[target].playingId = next;
-            stems[target].song = song;
+            stems[target].song = songId;
             ApplyMix();
         }
         else if (next != 0) AkUnitySoundEngine.StopPlayingID(next);
@@ -257,26 +357,107 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
 
     private Stem[] catalog;
     private SpatialLayout defaultLayout;
-    private Song layoutSong;
+    private string layoutSong;
+
+    private static bool InRange(float value, float min, float max) => value >= min && value <= max;
+
+    private void ApplyVenuePreset(int preset)
+    {
+        if (stems == null) return;
+        bool concert = preset == 2;
+        var placedTracks = new HashSet<string>();
+        for (int i = 0; i < stems.Length; i++)
+        {
+            string track = stems[i].eventName;
+            if (EventFor(stems[i], stems[i].song) == null || !placedTracks.Add(track)) continue;
+
+            // The initial seat is (0, 1, -10), facing +Z. These are fixed world positions.
+            if (track == "Play_Stem_Vocal")
+                PlaceVenueStem(i, new Vector3(0f, 1.40f, -6.50f), concert ? 0.07f : 0.18f);
+            else if (track == "Play_Stem_Harmony")
+                PlaceVenueStem(i, concert ? new Vector3(1.35f, 1.85f, -6.45f) : new Vector3(0.90f, 1.45f, -6.05f),
+                    concert ? 0.14f : 0.27f);
+            else if (track == "Play_Stem_Bass")
+                PlaceVenueStem(i, concert ? new Vector3(-0.40f, 0.70f, -6.85f) : new Vector3(-0.85f, 1.0f, -5.75f),
+                    concert ? 0.04f : 0.08f);
+            else if (track == "Play_Stem_Drums")
+                PlaceVenueStem(i, concert ? new Vector3(0.45f, 1.65f, -5.15f) : new Vector3(0.15f, 1.30f, -5.30f),
+                    concert ? 0.10f : 0.17f);
+            else if (track == "Play_Stem_Guitar")
+                PlaceVenueStem(i, concert ? new Vector3(2.65f, 2.75f, -6.65f) : new Vector3(1.65f, 1.18f, -6.25f),
+                    concert ? 0.11f : 0.20f);
+            else if (track == "Play_Stem_Piano")
+                PlaceVenueStem(i, concert ? new Vector3(-2.65f, 2.75f, -6.65f) : new Vector3(-1.80f, 1.15f, -6.25f),
+                    concert ? 0.11f : 0.21f);
+            else if (track == "Play_Stem_Other")
+                PlaceVenueStem(i, concert ? new Vector3(-3.65f, 2.20f, -7.05f) : new Vector3(-1.60f, 1.35f, -5.45f),
+                    concert ? 0.16f : 0.30f);
+            else if (track == "Play_Stem_Instrumental")
+                PlaceVenueStem(i, concert ? new Vector3(3.65f, 2.20f, -7.05f) : new Vector3(1.55f, 1.35f, -5.40f),
+                    concert ? 0.16f : 0.28f);
+        }
+        SetHallActive(false);
+        venuePreset = preset;
+        roomPreset = 1;
+        ApplyMix();
+        switchError = concert ? "已应用演唱会布局" : "已应用音乐厅布局";
+    }
+
+    private void PlaceVenueStem(int index, Vector3 position, float send)
+    {
+        stems[index].emitter.transform.position = position;
+        stems[index].roomSend = send;
+    }
 
     private SpatialLayout CaptureLayout()
     {
-        return new SpatialLayout { version = 2, song = layoutSong.ToString(), hallPreset = hallPreset, objects = Array.ConvertAll(stems,
-            s => new SpatialLayout.Entry { track = s.eventName, sourceSong = s.song.ToString(), position = s.emitter.transform.position, muted = s.muted }) };
+        return new SpatialLayout
+        {
+            version = 2,
+            song = layoutSong,
+            hallPreset = hallPreset,
+            hasMix = true,
+            roomPreset = roomPreset,
+            bypassEffects = bypassEffects,
+            bypassRoom = bypassRoom,
+            objects = Array.ConvertAll(stems, s => new SpatialLayout.Entry
+            {
+                track = s.eventName,
+                sourceSong = s.song,
+                position = s.emitter.transform.position,
+                muted = s.muted,
+                decibels = s.decibels,
+                solo = s.solo,
+                eqDb = s.eqDb,
+                bypassEq = s.bypassEq,
+                roomSend = s.roomSend,
+            })
+        };
     }
 
-    private Stem[] ResolveLayout(SpatialLayout layout, Song song, bool sync)
+    private Stem[] ResolveLayout(SpatialLayout layout, string songId, bool sync)
     {
-        if (layout == null || (layout.version != 1 && layout.version != 2) || layout.song != song.ToString() || layout.objects == null)
+        if (layout == null || (layout.version != 1 && layout.version != 2) ||
+            !string.Equals(layout.song, songId, StringComparison.Ordinal) || layout.objects == null)
             throw new InvalidDataException("布局版本或所属曲目不匹配。");
+        bool applyMix = layout.version == 2 && layout.HasMixSettings();
+        if (applyMix && (layout.roomPreset < 0 || layout.roomPreset >= StemEffects.RoomBuses.Length))
+            throw new InvalidDataException("预设的混响类型无效。");
         var resolved = new Stem[layout.objects.Length];
         for (int i = 0; i < resolved.Length; i++)
         {
             var entry = layout.objects[i];
             int t = entry == null ? -1 : Array.FindIndex(catalog, s => s.eventName == entry.track);
-            if (t < 0 || !Enum.TryParse(entry.sourceSong, out Song source) || !Enum.IsDefined(typeof(Song), source)
+            var sourceRecord = entry != null && songLibrary != null ? songLibrary.FindById(entry.sourceSong) : null;
+            if (t < 0 || sourceRecord == null
                 || float.IsNaN(entry.position.sqrMagnitude) || float.IsInfinity(entry.position.sqrMagnitude))
                 throw new InvalidDataException("布局含有无效的音轨或坐标。");
+            if (applyMix &&
+                (!InRange(entry.decibels, -60f, 0f) || !InRange(entry.roomSend, 0f, 1f) ||
+                 !InRange(entry.eqDb.x, StemEffects.MinDb, StemEffects.MaxDb) ||
+                 !InRange(entry.eqDb.y, StemEffects.MinDb, StemEffects.MaxDb) ||
+                 !InRange(entry.eqDb.z, StemEffects.MinDb, StemEffects.MaxDb)))
+                throw new InvalidDataException($"预设第 {i + 1} 个音源的混音参数超出范围。");
             Stem stem = catalog[t];
             if (!sync)
             {
@@ -284,21 +465,32 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
                 if (previous >= 0) stem = stems[previous];
             }
             stem.emitter = catalog[t].emitter;
-            stem.song = source;
+            stem.song = sourceRecord.id;
             stem.playingId = 0;
-            if (layout.version == 2) stem.muted = entry.muted;
+            if (layout.version == 2)
+            {
+                stem.muted = entry.muted;
+                if (applyMix)
+                {
+                    stem.decibels = entry.decibels;
+                    stem.solo = entry.solo;
+                    stem.eqDb = entry.eqDb;
+                    stem.bypassEq = entry.bypassEq;
+                    stem.roomSend = entry.roomSend;
+                }
+            }
             resolved[i] = stem;
         }
         return resolved;
     }
 
-    private bool InstallLayout(SpatialLayout layout, Song song, bool append, bool sync = true)
+    private bool InstallLayout(SpatialLayout layout, string songId, bool append, bool sync = true)
     {
         Stem[] created = null;
         bool hadHall = hallReturns != null;
         try
         {
-            Stem[] resolved = ResolveLayout(layout, song, sync);
+            Stem[] resolved = ResolveLayout(layout, songId, sync);
             created = new Stem[resolved.Length];
             if (!append && layout.version == 2 && layout.hallPreset && !PrepareHall())
                 throw new IOException(switchError);
@@ -307,7 +499,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
             for (int i = 0; i < resolved.Length; i++)
             {
                 Stem stem = resolved[i];
-                Song source = stem.song;
+                string source = stem.song;
                 string evt = EventFor(stem, source);
                 if (evt != null && !LoadSong(source)) throw new IOException(switchError);
                 stem.emitter = Instantiate(stem.emitter, layout.objects[i].position, stem.emitter.transform.rotation, transform);
@@ -341,7 +533,18 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
             foreach (var s in stems) Retire(s);
             stems = created;
         }
-        if (!append) SetHallActive(layout.version == 2 && layout.hallPreset);
+        if (!append)
+        {
+            bool useHall = layout.version == 2 && layout.hallPreset;
+            SetHallActive(useHall);
+            if (useHall) venuePreset = 0;
+            if (layout.version == 2 && layout.HasMixSettings())
+            {
+                roomPreset = layout.roomPreset;
+                bypassEffects = layout.bypassEffects;
+                bypassRoom = layout.bypassRoom;
+            }
+        }
         selected = append ? stems.Length - 1 : 0;
         RefreshObjects();
         return true;
@@ -349,8 +552,8 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
 
     private void ReleaseUnusedBanks()
     {
-        foreach (Song bank in new List<Song>(loadedBanks.Keys))
-            if (!Array.Exists(stems, s => s.song == bank)) ReleaseBank(bank);
+        foreach (string bank in new List<string>(loadedBanks.Keys))
+            if (!Array.Exists(stems, s => string.Equals(s.song, bank, StringComparison.Ordinal))) ReleaseBank(bank);
     }
 
     private void Retire(Stem stem)
@@ -382,13 +585,14 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
 
     private void OnDestroy()
     {
+        DisposeImportService();
         DisposeHall();
         bool initialized = AkUnitySoundEngine.IsInitialized();
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
         outputSelector.Dispose();
 #endif
         if (initialized && catalog != null) StopStems(stems);
-        foreach (Song song in new List<Song>(loadedBanks.Keys)) ReleaseBank(song);
+        foreach (string song in new List<string>(loadedBanks.Keys)) ReleaseBank(song);
     }
 #if UNITY_STANDALONE_OSX && !UNITY_EDITOR
     private void PauseForSpeakerCheck()
