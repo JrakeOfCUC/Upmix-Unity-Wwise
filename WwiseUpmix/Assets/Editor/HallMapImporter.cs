@@ -7,16 +7,17 @@ using UnityEngine.Rendering;
 using static UnityEngine.Mathf;
 using static ConcertHall;
 
-[ScriptedImporter(1, "hallmap")]
+[ScriptedImporter(3, "hallmap")]
 public sealed partial class HallMapImporter : ScriptedImporter
 {
     [System.Serializable]
-    private class Definition { public string name, shader; }
+    private class Definition { public string name, shader, glow; }
 
     public override void OnImportAsset(AssetImportContext ctx)
     {
         var spec = JsonUtility.FromJson<Definition>(File.ReadAllText(ctx.assetPath));
         ctx.DependsOnSourceAsset(spec.shader);
+        ctx.DependsOnSourceAsset(spec.glow);
         var shader = AssetDatabase.LoadAssetAtPath<Shader>(spec.shader);
         if (!shader) throw new System.IO.InvalidDataException(spec.shader);
         var root = new GameObject(spec.name);
@@ -29,35 +30,73 @@ public sealed partial class HallMapImporter : ScriptedImporter
         ctx.AddObjectToAsset("finish", interior);
         ctx.AddObjectToAsset("canopy", canopy);
 
-        void Section(string label, System.Action build, bool overhead = false)
+        Mesh BuildMesh(string label, System.Action build, bool castsOnStage = false)
         {
             frame = Matrix4x4.identity;
             build();
-            var mesh = new Mesh { name = label, indexFormat = IndexFormat.UInt32 };
+            if (castsOnStage) BakeStageOcclusion();
+            var mesh = new Mesh { name = label, indexFormat = vertices.Count < 65535 ? IndexFormat.UInt16 : IndexFormat.UInt32 };
             mesh.SetVertices(vertices);
             mesh.SetColors(colors);
             mesh.SetTriangles(indices, 0);
-            mesh.RecalculateNormals();
+            mesh.SetNormals(normals);
+            mesh.Optimize();
+            mesh.UploadMeshData(true);
+            normals.Clear();
             vertices.Clear();
             colors.Clear();
             indices.Clear();
             ctx.AddObjectToAsset(label, mesh);
-            var section = new GameObject(label);
-            section.transform.SetParent(root.transform, false);
-            section.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = section.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = overhead ? canopy : interior;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            return mesh;
         }
 
+        MeshRenderer Attach(Transform parent, string label, Mesh mesh, Material material)
+        {
+            var section = new GameObject(label);
+            section.transform.SetParent(parent, false);
+            section.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = section.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            return renderer;
+        }
+
+        void Section(string label, System.Action build, bool overhead = false, bool castsOnStage = false)
+        {
+            Attach(root.transform, label, BuildMesh(label, build, castsOnStage), overhead ? canopy : interior);
+        }
+
+        BeginBake();
         Section("Parterre", Stalls);
+        // Two shared meshes serve all 176 seats. Switch an entire row together to
+        // avoid one renderer per seat and keep frustum culling useful near the stage.
+        Mesh detailed = BuildMesh("Upholstered row", () => SeatRow(false));
+        Mesh distant = BuildMesh("Distant row", () => SeatRow(true));
+        for (int i = 0; i < Rows; i++)
+        {
+            var row = new GameObject($"Row {i + 1:00}");
+            row.transform.SetParent(root.transform, false);
+            row.transform.localPosition = new Vector3(0, Rise * i + .02f, FirstRow - Pitch * i);
+            var group = row.AddComponent<LODGroup>();
+            group.SetLODs(new[]
+            {
+                new LOD(.18f, new Renderer[] { Attach(row.transform, "Near", detailed, interior) }),
+                new LOD(0, new Renderer[] { Attach(row.transform, "Far", distant, interior) })
+            });
+            group.localReferencePoint = new Vector3(0, .5f, 0);
+            group.size = 1; // Measure by seat height rather than the width of the row.
+        }
         Section("Recital platform", Platform);
-        Section("Grand piano", Piano);
-        Section("Chamber ensemble", Ensemble);
+        Section("Grand piano", Piano, castsOnStage: true);
+        Section("Chamber ensemble", Ensemble, castsOnStage: true);
         Section("Organ case", Organ);
         Section("Acoustic walls", Walls);
         Section("Dress circle", Gallery, true);
         Section("Suspended reflectors", Ceiling, true);
+        var glow = new Material(AssetDatabase.LoadAssetAtPath<Shader>(spec.glow)) { name = "Lamp glow" };
+        ctx.AddObjectToAsset("glow", glow);
+        Attach(root.transform, "Practical lights", BuildMesh("Diffusion", Halos), glow);
+        FinishBake(ctx, interior, canopy);
     }
 
     // Vertex RGB stores the finish in sRGB. Alpha selects its response in HallInterior.
@@ -71,6 +110,7 @@ public sealed partial class HallMapImporter : ScriptedImporter
         Ivory = Finish(0xffebcf);
 
     private readonly List<Vector3> vertices = new List<Vector3>();
+    private readonly List<Vector3> normals = new List<Vector3>();
     private readonly List<Color32> colors = new List<Color32>();
     private readonly List<int> indices = new List<int>();
     private Matrix4x4 frame;
@@ -83,9 +123,10 @@ public sealed partial class HallMapImporter : ScriptedImporter
         vertices.Add(frame.MultiplyPoint3x4(a));
         vertices.Add(frame.MultiplyPoint3x4(b));
         vertices.Add(frame.MultiplyPoint3x4(d));
+        Vector3 normal = frame.MultiplyVector(Vector3.Cross(b - a, d - a).normalized);
+        normals.Add(normal); normals.Add(normal); normals.Add(normal); normals.Add(normal);
         colors.Add(c); colors.Add(c); colors.Add(c);
         indices.Add(k); indices.Add(k + 1); indices.Add(k + 2);
-        if (a == e) return;
         vertices.Add(frame.MultiplyPoint3x4(e));
         colors.Add(c);
         indices.Add(k); indices.Add(k + 2); indices.Add(k + 3);
@@ -106,27 +147,54 @@ public sealed partial class HallMapImporter : ScriptedImporter
         Face(c, q, q - t, q - u - t, q - u);
     }
 
-    // Rounded rectangular cross section, also used for the cylindrical organ pipes.
-    private void Round(Color32 c, float x, float y, float z, float w, float h, float depth, float radius, int steps = 3)
+    // A ring shares vertices across the sweep, with independent normals on the caps.
+    // For upholstery the two intermediate rings form a rolled edge.
+    private void Round(Color32 c, float x, float y, float z, float w, float h, float depth, float radius,
+        int steps = 3, float bevel = 0)
     {
-        var bottom = new Vector3(x, y - h / 2, z);
-        var up = Vector3.up * h;
-        Vector3 prev = default;
-        int count = 4 * (steps + 1);
-        for (int i = 0; i <= count; i++)
+        bool circular = Abs(w - 2 * radius) < .00001f && Abs(depth - w) < .00001f;
+        int count = 4 * (circular ? steps : steps + 1);
+        int first = vertices.Count;
+        int rings = bevel > 0 ? 4 : 2;
+        var up = frame.MultiplyVector(Vector3.up);
+        void Add(Vector3 point, Vector3 normal)
         {
-            int quadrant = i % count / (steps + 1);
-            float a = (quadrant + (i % (steps + 1)) / (float)steps) * PI / 2;
-            var next = bottom + new Vector3(
-                (quadrant == 0 || quadrant == 3 ? 1 : -1) * (w / 2 - radius) + Cos(a) * radius,
-                0, (quadrant < 2 ? 1 : -1) * (depth / 2 - radius) + Sin(a) * radius);
-            if (i > 0 && (prev - next).sqrMagnitude > .0000001f)
+            vertices.Add(frame.MultiplyPoint3x4(point));
+            normals.Add(normal);
+            colors.Add(c);
+        }
+        void Triangle(int a, int b, int d)
+        {
+            indices.Add(a); indices.Add(b); indices.Add(d);
+        }
+        for (int i = 0; i < count; i++)
+        {
+            int quadrant = i / (steps + 1);
+            float angle = circular ? i * 2 * PI / count : (quadrant + (i % (steps + 1)) / (float)steps) * PI / 2;
+            var radial = new Vector3(Cos(angle), 0, Sin(angle));
+            var offset = new Vector3((quadrant == 0 || quadrant == 3 ? 1 : -1) * (w / 2 - radius),
+                0, (quadrant < 2 ? 1 : -1) * (depth / 2 - radius));
+            Vector3 center = new Vector3(x, y, z) + offset + radial * radius;
+            Vector3 side = frame.MultiplyVector(radial);
+            Vector3 top = center + Vector3.up * (h / 2);
+            Vector3 bottom = center - Vector3.up * (h / 2);
+            if (bevel > 0) Add(bottom - radial * bevel, (side - up * 2).normalized);
+            Add(bottom + Vector3.up * bevel, side);
+            Add(top - Vector3.up * bevel, side);
+            if (bevel > 0) Add(top - radial * bevel, (side + up * 2).normalized);
+            Add(bottom - radial * bevel, -up);
+            Add(top - radial * bevel, up);
+
+            int a = first + i * (rings + 2);
+            int b = first + (i + 1) % count * (rings + 2);
+            for (int r = 0; r < rings - 1; r++)
             {
-                Face(c, prev, prev + up, next + up, next);
-                Face(c, bottom + up, next + up, prev + up, bottom + up);
-                Face(c, bottom, prev, next, bottom);
+                Triangle(a + r, a + r + 1, b + r + 1);
+                Triangle(a + r, b + r + 1, b + r);
             }
-            prev = next;
+            if (i == 0 || i == count - 1) continue;
+            Triangle(first + rings, a + rings, b + rings);
+            Triangle(first + rings + 1, b + rings + 1, a + rings + 1);
         }
     }
 }

@@ -8,16 +8,40 @@ public sealed partial class HallMapImporter
     {
         Box(Ink, 0, .23f, 0, .19f, .46f, .32f);
         Round(Walnut, 0, .4f, 0, .51f, .07f, .49f, .066f, 2);
-        Round(Velvet, 0, .47f, .015f, .49f, .102f, .47f, .078f, 2);
+        Round(Velvet, 0, .47f, .015f, .49f, .102f, .47f, .078f, 2, .032f);
         var saved = frame;
         frame *= Pose(0, .66f, -.225f, 0, -9);
         frame *= Pose(0, 0, 0, 0, 90);
         Round(Walnut, 0, 0, 0, .51f, .065f, .53f, .085f);
-        Round(Velvet, 0, .049f, 0, .49f, .095f, .52f, .09f);
-        Round(Carpet, 0, -.036f, 0, .432f, .014f, .435f, .068f, 2);
+        Round(Velvet, 0, .049f, 0, .49f, .095f, .52f, .09f, 2, .029f);
+        Round(Carpet, 0, -.036f, 0, .432f, .014f, .435f, .068f, 2, .006f);
+        Box(Gold, 0, -.045f, -.151f, .079f, .005f, .031f);
         frame = saved;
         Box(Ink, .284f, .365f, -.04f, .041f, .5f, .18f);
         Round(Oak, .284f, .636f, -.022f, .075f, .055f, .466f, .035f, 2);
+    }
+
+    private void SeatRow(bool distant)
+    {
+        for (int side = -1; side <= 1; side += 2)
+        for (int j = 0; j < 8; j++)
+        {
+            frame = Pose(side * (1.24f + j * .61f), 0, 0, -side * j * 1.8f);
+            if (!distant)
+            {
+                Chair();
+                continue;
+            }
+            Box(Ink, 0, .23f, 0, .19f, .46f, .32f);
+            Box(Velvet, 0, .45f, 0, .49f, .136f, .47f);
+            Box(Ink, .284f, .365f, -.04f, .041f, .5f, .18f);
+            Box(Oak, .284f, .636f, -.022f, .075f, .055f, .466f);
+            frame *= Pose(0, .66f, -.225f, 0, 81);
+            Round(Walnut, 0, 0, 0, .51f, .065f, .53f, .085f, 1);
+            Round(Velvet, 0, .049f, 0, .49f, .095f, .52f, .09f, 1);
+            Round(Carpet, 0, -.036f, 0, .432f, .014f, .435f, .068f, 1);
+            Box(Gold, 0, -.045f, -.151f, .079f, .005f, .031f);
+        }
     }
 
     private void Stalls()
@@ -38,12 +62,6 @@ public sealed partial class HallMapImporter
                     Box(Gold, side * x, y + .01f, center, .027f, .02f, depth);
                     Box(Light, side * x, y + .024f, z + .43f, .05f, .012f, .12f);
                 }
-                for (int j = 0; j < 8; j++)
-                {
-                    frame = Pose(side * (1.24f + j * .61f), y + .02f, z, -side * j * 1.8f);
-                    Chair();
-                }
-                frame = Matrix4x4.identity;
             }
         }
     }
@@ -60,6 +78,11 @@ public sealed partial class HallMapImporter
             Box(Gold, 0, 4.7f, 0, length, .055f, .17f);
             Box(Gold, 0, 5.11f, 0, length, .05f, .074f);
             Box(Light, 0, 3.92f, .067f, length, .023f, .018f);
+            Box(Rosewood, 0, 4.04f, .067f, length, .078f, .035f);
+            Box(Gold, 0, 4.09f, .079f, length, .012f, .021f);
+            for (int j = 0; j < chairs * 5; j++)
+                Box(Oak, length * ((j + .5f) / (chairs * 5) - .5f), 4.366f, .067f,
+                    length / (chairs * 5) - .013f, .49f, .036f);
             for (int i = 0; i < chairs; i++)
             {
                 float x = length * ((i + .5f) / chairs - .5f);
@@ -86,6 +109,9 @@ public sealed partial class HallMapImporter
         for (int s = -1; s <= 1; s += 2)
         {
             Box(Walnut, s * .466f, 1.15f, .212f, .913f, 2.3f, .04f);
+            Box(Rosewood, s * .466f, 1.15f, .237f, .748f, 2.11f, .018f);
+            Box(Walnut, s * .466f, 1.15f, .248f, .704f, 2.065f, .016f);
+            Box(Gold, s * .466f, .168f, .258f, .704f, .098f, .008f);
             Box(Gold, s * .103f, 1.09f, .27f, .03f, .54f, .08f);
             Box(Gold, s * .97f, 1.19f, .216f, .034f, 2.38f, .034f);
         }
@@ -111,8 +137,20 @@ public sealed partial class HallMapImporter
                 }
                 Box(Oak, 1.44f, 4.63f, .095f, .22f, 9.26f, .31f);
                 Box(Gold, 1.44f, 4.63f, .26f, .037f, 9.26f, .035f);
-                Box(Gold, 0, 2.94f, .14f, .235f, 1.14f, .105f);
-                Box(Light, 0, 2.97f, .222f, .108f, .83f, .078f);
+                bool door = i == 4 && side == 1 || i == 3 && side == -1 || i == 1 && side == 1 || i == 6 && side == -1;
+                if (!door)
+                {
+                    Box(Rosewood, 0, 1.02f, .064f, 2.786f, 1.94f, .047f);
+                    for (int j = -8; j <= 8; j++)
+                        Box(Walnut, j * .16f, 1.02f, .09f, .146f, 1.91f, .032f);
+                    Box(Gold, 0, 2.03f, .065f, 2.77f, .016f, .054f);
+                    Box(Gold, 0, 2.94f, .14f, .235f, 1.14f, .105f);
+                    Round(Light, 0, 2.97f, .222f, .112f, .83f, .112f, .056f);
+                    for (int j = -1; j <= 1; j++)
+                        Lamp(0, 2.97f + j * .29f, .298f, .89f, .31f);
+                    for (int s = -1; s <= 1; s += 2)
+                        Round(Gold, 0, 2.97f + s * .42f, .222f, .128f, .042f, .128f, .064f);
+                }
             }
             frame = saved * Pose(1.5f * side, 0, .01f);
             Door();
@@ -140,12 +178,13 @@ public sealed partial class HallMapImporter
                 for (int s = -1; s <= 1; s += 2)
                     Box(Ink, 2.91f * j, (9 + y) / 2, z + s * .8f, .026f, 9 - y, .026f);
                 frame = Pose(2.91f * j, y, z, 0, 0, -10 * j);
-                Round(Maple, 0, 0, 0, 2.86f, .12f, 2.78f, .24f);
+                Round(Maple, 0, 0, 0, 2.86f, .12f, 2.78f, .24f, 5, .036f);
                 Box(Light, 0, -.07f, -1.25f, 2.38f, .025f, .069f);
                 for (int s = -1; s <= 1; s += 2)
                 {
                     Round(Ink, .83f * s, -.07f, 0, .27f, .044f, .27f, .135f);
                     Round(Light, .83f * s, -.097f, 0, .195f, .018f, .195f, .0975f);
+                    Lamp(.83f * s, -.123f, 0, .91f, .52f);
                 }
                 frame = Matrix4x4.identity;
             }

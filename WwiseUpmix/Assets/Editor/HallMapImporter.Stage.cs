@@ -8,10 +8,12 @@ public sealed partial class HallMapImporter
     {
         // Narrow maple boards, rounded apron, two lit access steps.
         float center = (Lip + Front) / 2;
-        Round(Walnut, 0, .18f, center, 12.65f, .36f, Front - Lip, .91f);
-        Round(Gold, 0, .303f, center, 12.69f, .032f, Front - Lip + .04f, .93f);
-        Round(Ink, 0, .36f, center, 12.78f, .04f, Front - Lip + .12f, .97f);
-        Round(Maple, 0, .39f, center, 12.8f, .02f, Front - Lip + .14f, .98f);
+        Round(Walnut, 0, .18f, center, 12.65f, .36f, Front - Lip, .91f, 14);
+        Round(Gold, 0, .303f, center, 12.69f, .032f, Front - Lip + .04f, .93f, 14, .008f);
+        Round(Ink, 0, .36f, center, 12.78f, .04f, Front - Lip + .12f, .97f, 14);
+        Round(Maple, 0, .39f, center, 12.8f, .02f, Front - Lip + .14f, .98f, 14, .006f);
+        for (int i = -60; i <= 60; i++)
+            Box(Oak, i * .087f, .149f, Lip, .061f, .242f, .027f);
         for (int i = -31; i <= 31; i++)
         {
             float cut = Max(0, Abs(i) * .202f - 5.32f);
@@ -59,10 +61,11 @@ public sealed partial class HallMapImporter
                 float px = x + i * .144f;
                 float z = -.24f + i * i * .011f;
                 float width = .143f - .004f * Abs(i);
-                Round(Pipe, px, 2.08f + height / 2, z, width, height, width, width / 2, 5);
+                Round(Pipe, px, 2.08f + height / 2, z, width, height, width, width / 2, 8, .003f);
                 float mouth = 2.56f + Abs(i) * .047f;
                 Box(Ink, px, mouth, z - width * .48f, .086f, .061f, .012f);
                 Box(Gold, px, mouth - .05f, z - width * .48f, .088f, .03f, .016f);
+                Round(Gold, px, 2.12f, z, width + .008f, .062f, width + .008f, width / 2 + .004f, 4, .003f);
                 Round(Gold, px, 2.042f + height, z, width + .006f, .044f, width + .006f, width / 2 + .003f);
             }
             Box(Oak, x, peak, .01f, 1.84f, .14f, .82f);
@@ -93,18 +96,20 @@ public sealed partial class HallMapImporter
             // Aim the scores inward towards the centre of the platform.
             var seat = Pose(2.43f + pair * 1.61f, StageHeight, -3.26f - pair * 1.01f, -139 + pair * 24);
             frame = seat;
-            Round(Ink, 0, .46f, 0, .46f, .073f, .43f, .075f);
+            Round(Ink, 0, .46f, 0, .46f, .073f, .43f, .075f, 5, .017f);
             for (int side = -1; side <= 1; side += 2)
             {
-                Box(Ink, .181f * side, .23f, .154f, .03f, .46f, .03f);
-                Box(Ink, .181f * side, .4f, -.17f, .03f, .8f, .03f);
+                Round(Lacquer, .181f * side, .23f, .154f, .03f, .46f, .03f, .015f);
+                Round(Lacquer, .181f * side, .4f, -.17f, .03f, .8f, .03f, .015f);
             }
             Round(Walnut, 0, .79f, -.177f, .455f, .16f, .051f, .025f);
             Round(Ink, 0, .021f, .63f, .355f, .042f, .355f, .1775f, 6);
             Round(Ink, 0, .5f, .63f, .024f, .96f, .024f, .012f);
             Round(Gold, 0, .67f, .63f, .036f, .07f, .036f, .018f);
             frame = seat * Pose(0, 1.024f, .63f, 0, 31);
-            Box(Ink, 0, 0, 0, .546f, .34f, .017f);
+            Box(Lacquer, 0, 0, 0, .546f, .34f, .017f);
+            Box(Ink, 0, -.013f, .019f, .038f, .21f, .024f);
+            Box(Gold, 0, .038f, .032f, .022f, .022f, .006f);
             Box(Ink, 0, -.17f, -.024f, .546f, .018f, .068f);
             for (int side = -1; side <= 1; side += 2)
             {
@@ -121,34 +126,53 @@ public sealed partial class HallMapImporter
         frame = body;
         void Rim(float y, float h)
         {
-            Round(Lacquer, 0, y, -.36f, 1.49f, h, 1.04f, .098f);
-            Round(Lacquer, -.23f, y, .41f, 1.03f, h, 1.58f, .48f, 6);
+            Round(Lacquer, 0, y, -.36f, 1.49f, h, 1.04f, .098f, 8, .009f);
+            Round(Lacquer, -.23f, y, .41f, 1.03f, h, 1.58f, .48f, 16, .009f);
         }
         void Leg(float x, float z)
         {
-            Box(Lacquer, x, .39f, z, .106f, .66f, .116f);
-            Round(Gold, x, .056f, z, .13f, .11f, .13f, .065f);
+            Round(Lacquer, x, .39f, z, .106f, .66f, .116f, .018f, 4, .009f);
+            Round(Gold, x, .104f, z, .123f, .076f, .123f, .0615f, 6, .006f);
+            frame = body * Pose(x, .046f, z, 0, 90);
+            Round(Ink, 0, 0, 0, .092f, .052f, .092f, .046f, 6, .008f);
+            Round(Gold, 0, 0, 0, .052f, .06f, .052f, .026f, 6);
+            frame = body;
         }
         Leg(-.63f, -.75f);
         Leg(.63f, -.75f);
         Leg(-.25f, .98f);
         Rim(.825f, .3f);
-        Box(Gold, 0, .983f, -.31f, 1.34f, .016f, .814f);
-        for (int i = -13; i <= 13; i++)
-            Box(Walnut, .047f * i, .994f, -.31f, .008f, .009f, .794f);
+        // Taper the strings towards the bridge and split the plate into three registers.
+        Round(Gold, 0, .983f, -.31f, 1.34f, .016f, .814f, .068f, 5, .006f);
+        Round(Gold, -.234f, .981f, .452f, .91f, .011f, 1.24f, .43f, 12);
+        for (int i = 0; i < 3; i++)
+        {
+            float length = 1.61f - i * .47f;
+            float x = -.435f + .439f * i;
+            Round(Walnut, x, .996f, length / 2 - .67f, .371f, .014f, length, .153f, 5);
+            for (int j = -12; j <= 12; j++)
+            {
+                float wire = length - .063f - Max(0, j) * .014f;
+                Box(Pipe, x + j * .013f, 1.007f, wire / 2 - .639f, .0021f, .003f, wire);
+            }
+            Box(Gold, x, 1.012f, -.587f, .338f, .013f, .026f);
+        }
         Box(Gold, 0, .864f, -.884f, .143f, .024f, .009f);
-        Box(Lacquer, 0, .711f, -.96f, 1.49f, .084f, .268f);
+        Round(Lacquer, 0, .711f, -.96f, 1.49f, .084f, .268f, .034f, 4, .008f);
+        Box(Velvet, 0, .787f, -.886f, 1.26f, .009f, .014f);
+        for (int s = -1; s <= 1; s++)
+            if (s != 0) Round(Lacquer, .683f * s, .788f, -.952f, .112f, .089f, .258f, .017f, 4, .008f);
         for (int i = 0; i < 52; i++)
         {
             float x = (i - 25.5f) * .024f;
-            Box(Ivory, x, .769f, -.977f, .023f, .026f, .194f);
+            Round(Ivory, x, .769f, -.977f, .023f, .026f, .194f, .003f, 2, .001f);
             if (i % 7 != 1 && i % 7 != 4 && i < 51)
-                Box(Ink, x + .012f, .794f, -.941f, .013f, .026f, .119f);
+                Round(Lacquer, x + .012f, .794f, -.941f, .013f, .026f, .119f, .002f, 2, .0015f);
         }
         Box(Lacquer, 0, .493f, -.68f, .13f, .51f, .08f);
         for (int i = -1; i <= 1; i++)
             Box(Gold, i * .058f, .225f, -.75f, .044f, .04f, .18f);
-        Round(Ink, 0, .48f, -1.41f, .81f, .105f, .359f, .068f);
+        Round(Ink, 0, .48f, -1.41f, .81f, .105f, .359f, .068f, 5, .028f);
         for (int s = -1; s <= 1; s += 2)
             Box(Lacquer, .318f * s, .22f, -1.41f, .068f, .44f, .28f);
         frame = body * Pose(-.735f, .99f, 0, 0, 0, 28) * Pose(.735f, 0, 0);

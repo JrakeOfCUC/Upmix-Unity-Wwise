@@ -1,5 +1,9 @@
 # Aurelia 室内乐厅
 
+![从后楼座前缘看向舞台的 Unity 实景](concert-hall/gallery.jpg)
+
+[优化前同机位](concert-hall/baseline.jpg) · [钢琴近景](concert-hall/piano.jpg) · [俯视平面](concert-hall/plan.jpg)
+
 在 Unity 2022.3.62f3c1 打开 `WwiseUpmix/Assets/Scenes/SampleScene.unity`。等待导入完成，层级里的 Aurelia 是整个厅体。场景沿用主相机、Wwise 监听器和初始音源，运行后即可看到。听音需要另外准备 [Wwise 本机插件与音库](spatial-layout/README.md)。
 
 | 播放状态按键 | 功能 |
@@ -25,4 +29,20 @@ unity test WwiseUpmix --mode EditMode --filter HallPresetSmoke --editor-path D:/
 unity run WwiseUpmix -e D:/Unity/2022.3.62f3c1/Editor/Unity.exe --timeout 180 --log-file WwiseUpmix/Logs/hall-map.log --no-tail -- -executeMethod HallPreview.Render
 ```
 
-查看 `WwiseUpmix/Logs/` 下的 listener、balcony、gallery、stage 和 plan 五张 JPG。前两张保留球体，后三张隐藏标记。离屏渲染不含 IMGUI。日志中搜索 `HALL_STATS` 获取 1920 × 1080、4× MSAA 下的相机渲染数据。每组连续渲染 16 次后同步读取一个像素，预热两组，再统计 11 组单次均值的中位数和第 90 百分位。此数据不包含完整游戏循环和音频，也不能直接换算成播放器帧率。
+查看 `WwiseUpmix/Logs/` 下的 listener、balcony、gallery、stage、piano、seats 和 plan 七张 JPG。前两张保留球体，其余隐藏标记。离屏渲染不含 IMGUI。日志中搜索 `HALL_STATS` 获取 1920 × 1080、4× MSAA 下的相机渲染数据。每组连续渲染 16 次后同步读取一个像素，预热两组，再统计 11 组单次均值的中位数和第 90 百分位。此数据不包含完整游戏循环和音频，也不能直接换算成播放器帧率。
+
+## 2026-12-12 本机对比
+
+使用 RTX 4060 Laptop GPU，基准为 `52ebfeb`。表中每个机位均采用相同相机参数，单位为毫秒。
+
+| 机位 | 基准中位数 | 优化后中位数 | 基准 P90 | 优化后 P90 |
+| --- | ---: | ---: | ---: | ---: |
+| 前排听音位 | 1.528 | 0.981 | 1.550 | 1.158 |
+| 楼座前缘全景 | 1.031 | 0.698 | 1.059 | 0.718 |
+| 舞台回望 | 0.931 | 0.620 | 0.986 | 0.649 |
+
+圆角曲面共用顶点和连续法线。每排池座按观察距离选择两套共享网格之一。全部网格去重后由 290,400 个顶点降到 139,472 个，存储三角面由 120,756 增至 122,524。计入重复座排后，视锥剔除前按远近级别合计 138,204 至 193,820 个三角面。实际绘制量还取决于视角和 Unity 的 LOD Bias。
+
+木纹和舞台软阴影在导入时生成。移动钢琴和谱架时请修改生成器内的位置并重新导入，否则烘焙阴影不会跟随。灯晕采用一次深度测试的附加绘制，反射使用近似计算。地面、墙面、座区和灯具的光照针对这一座厅体配置。更改厅体尺寸时也需要调整着色器的光照范围。
+
+Unity 的 HallPresetSmoke 测试覆盖地图加载、初始听音位、俯视与标记恢复、Wwise 路由和布局回读。无图形批测中 Wwise 记录了音频线程挂起，需要在目标硬件另做连续播放听音验收。

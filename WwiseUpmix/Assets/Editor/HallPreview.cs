@@ -15,18 +15,28 @@ public static class HallPreview
         if (!hall || !camera || camera.transform.position != ConcertHall.FrontSeat)
             throw new System.InvalidOperationException("Missing hall or incorrect listener origin.");
         var sections = hall.GetComponentsInChildren<MeshRenderer>();
-        if (sections.Length < 8) throw new InvalidDataException("Incomplete hall");
+        var groups = hall.GetComponentsInChildren<LODGroup>();
+        if (sections.Length < 8 || groups.Length != ConcertHall.Rows)
+            throw new InvalidDataException("Incomplete hall");
+        var unique = new System.Collections.Generic.HashSet<Mesh>();
         long triangles = 0, vertices = 0;
+        long detailed = 0, distant = 0;
         foreach (var section in sections)
         {
             var mesh = section.GetComponent<MeshFilter>().sharedMesh;
-            triangles += mesh.GetIndexCount(0) / 3;
-            vertices += mesh.vertexCount;
+            long count = mesh.GetIndexCount(0) / 3;
+            if (section.name != "Far") detailed += count;
+            if (section.name != "Near") distant += count;
+            if (unique.Add(mesh))
+            {
+                triangles += count;
+                vertices += mesh.vertexCount;
+            }
             if (!section.sharedMaterial || ShaderUtil.ShaderHasError(section.sharedMaterial.shader)
                 || section.GetComponent<MeshFilter>().sharedMesh.vertexCount == 0)
                 throw new InvalidDataException(section.name);
         }
-        Debug.Log($"HALL_STATS {SystemInfo.graphicsDeviceName}, {sections.Length} sections, {triangles} tris, {vertices} vertices");
+        Debug.Log($"HALL_STATS {SystemInfo.graphicsDeviceName}, {unique.Count} meshes, {triangles} stored tris, {vertices} stored vertices, before culling {distant} to {detailed} tris");
         Directory.CreateDirectory("Logs");
         var target = RenderTexture.GetTemporary(1920, 1080, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB, 4);
         var pixels = new Texture2D(target.width, target.height, TextureFormat.RGB24, false);
@@ -70,6 +80,10 @@ public static class HallPreview
         camera.transform.SetPositionAndRotation(new Vector3(-2.1f, 1.9f, -3.1f), Quaternion.Euler(-5,169,0));
         Shot("stage");
         Benchmark("stage");
+        camera.transform.SetPositionAndRotation(new Vector3(-5.62f, 1.8f, -6.05f), Quaternion.Euler(8, 48, 0));
+        Shot("piano");
+        camera.transform.SetPositionAndRotation(new Vector3(.47f, 1.55f, -14.25f), Quaternion.Euler(18, 43, 0));
+        Shot("seats");
         camera.orthographic = true;
         camera.clearFlags = CameraClearFlags.SolidColor;
         camera.backgroundColor = new Color(.049f, .057f, .072f);

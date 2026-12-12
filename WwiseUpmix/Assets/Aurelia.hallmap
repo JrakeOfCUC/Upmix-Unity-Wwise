@@ -1,1 +1,1 @@
-{"name":"Aurelia Concert Hall","shader":"Assets/HallInterior.shader"}
+{"name":"Aurelia Concert Hall","shader":"Assets/HallInterior.shader","glow":"Assets/HallGlow.shader"}
