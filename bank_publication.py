@@ -20,6 +20,11 @@ def publish_banks(generated, destination, bank_names):
             if path.stat().st_size < minimum_sizes.get(bank, 1000000):
                 raise ValueError(f'Incomplete SoundBank: {path}')
 
+    publish_selected_banks(generated, destination, ['Init', *bank_names])
+
+
+def publish_selected_banks(generated, destination, names):
+    """Install exactly these prevalidated banks and preserve existing importer GUIDs."""
     # Complete every copy before installing files, so a read error or full disk leaves
     # the existing playable set intact. Stage on the destination volume for os.replace.
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -30,7 +35,7 @@ def publish_banks(generated, destination, bank_names):
             folder.mkdir()
             target = destination / platform
             template = target / 'UpmixStems.bnk.meta'
-            for bank in ['Init', *bank_names]:
+            for bank in names:
                 name = bank + '.bnk'
                 shutil.copyfile(generated / platform / name, folder / name)
                 if (target / (name + '.meta')).exists():

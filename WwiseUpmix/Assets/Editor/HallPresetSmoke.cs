@@ -34,6 +34,147 @@ public class HallPresetSmoke
     }
     [DllImport("AkUnitySoundEngine", EntryPoint = "CSharp_GetGameObjectAuxSendValues")]
     private static extern int GetSends(ulong emitter, IntPtr values, ref uint count);
+    [DllImport("AkUnitySoundEngine", EntryPoint = "CSharp_AkAuxSendValue_auxBusID_get")]
+    private static extern uint BusAt(IntPtr value);
+
+    private static uint[] ReadBuses(GameObject emitter)
+    {
+        int stride = AkAuxSendValue.GetSizeOf();
+        uint count = 16;
+        IntPtr data = Marshal.AllocHGlobal(stride * (int)count);
+        try
+        {
+            Require((AKRESULT)GetSends(AkUnitySoundEngine.GetAkGameObjectID(emitter), data, ref count)
+                == AKRESULT.AK_Success, "Could not read sends");
+            var result = new uint[count];
+            for (int i = 0; i < count; i++) result[i] = BusAt(IntPtr.Add(data, i * stride));
+            return result;
+        }
+        finally { Marshal.FreeHGlobal(data); }
+    }
+
+    [UnityTest]
+    public IEnumerator DynamicAcoustics()
+    {
+        EditorSceneManager.OpenScene("Assets/Scenes/SampleScene.unity");
+        yield return new EnterPlayMode();
+        for (int i = 0; i < 30; i++) yield return null;
+        var player = UnityEngine.Object.FindObjectOfType<SpatialStemPlayer>();
+        var camera = Camera.main;
+        var song = Field(player, "layoutSong");
+        var layout = Call(player, "MakeHallLayout", song);
+        Require((bool)Call(player, "InstallLayout", layout, song, false, true), "Stage setup failed");
+        var original = PlaybackIds(player);
+        Require((bool)Call(player, "SetAcoustics", true), "Acoustics unavailable: " + Field(player, "switchError"));
+        Call(player, "ApplyMix");
+        Pump();
+        var tracks = (Array)Field(player, "stems");
+        GameObject Emitter(int index) => (GameObject)tracks.GetValue(index).GetType().GetField("emitter").GetValue(tracks.GetValue(index));
+        var vocal = Emitter(0);
+        var front = ReadBuses(vocal);
+        uint Bus(string name) => AkUnitySoundEngine.GetIDFromString("Aurelia" + name);
+        Require(Array.IndexOf(front, Bus("Late")) >= 0 && Array.IndexOf(front, Bus("Tap36")) >= 0 &&
+            Array.IndexOf(front, Bus("Tap37")) >= 0, "Front wall interpolation or late send missing");
+        Require(ReadBuses(Emitter(7)).Length == 0, "Muted instrumental leaked");
+        var start = vocal.transform.position;
+        vocal.transform.position = start + Vector3.right * 3;
+        yield return new WaitForSecondsRealtime(.12f);
+        Pump();
+        var offset = ReadBuses(vocal);
+        Require(Array.IndexOf(offset, Bus("Tap25")) >= 0 && Array.IndexOf(offset, Bus("Tap42")) >= 0,
+            "Source motion did not update side-wall delays");
+        vocal.transform.position = start;
+        camera.transform.position = ConcertHall.Balcony;
+        yield return new WaitForSecondsRealtime(.12f);
+        Pump();
+        var balcony = ReadBuses(vocal);
+        Require(Array.IndexOf(balcony, Bus("Tap36")) < 0 && balcony.Length > 1, "Balcony paths unchanged");
+        var saved = Call(player, "CaptureLayout");
+        Require(JsonUtility.ToJson(saved).Contains("\"reflectionProfile\":1"), "Profile not saved");
+        player.GetType().GetField("bypassReflections", Flags).SetValue(player, true);
+        Call(player, "ApplyMix"); Pump();
+        var late = ReadBuses(vocal);
+        Require(late.Length == 1 && late[0] == Bus("Late"), "Early bypass must retain only late reverb");
+        player.GetType().GetField("bypassRoom", Flags).SetValue(player, true);
+        Call(player, "ApplyMix"); Pump();
+        Require(ReadBuses(vocal).Length == 0, "Room bypass leaked");
+        Require(string.Join(",", original) == string.Join(",", PlaybackIds(player)), "Toggling re-posted songs");
+        Require((bool)Call(player, "InstallLayout", saved, song, false, true), "Profile restore failed");
+        Call(player, "SwitchSong", -1, "SeeYouAgain");
+        Pump();
+        tracks = (Array)Field(player, "stems");
+        Require(Field(player, "acoustics") != null && (string)Field(player, "layoutSong") == "SeeYouAgain" &&
+            ReadBuses(Emitter(0)).Length > 1,
+            "Song switch lost routing");
+        Call(player, "SetAcoustics", false);
+        Call(player, "ApplyMix"); Pump();
+        tracks = (Array)Field(player, "stems");
+        Require(ReadBuses(Emitter(0)).Length == 8, "Legacy Hall B not restored");
+        string probe = Path.GetFullPath("Library/AureliaBuild/" + AkBasePathGetter.GetPlatformName());
+        if (File.Exists(Path.Combine(probe, "AureliaProbe.bnk")))
+        {
+            AkUnitySoundEngine.StopAll();
+            camera.transform.position = ConcertHall.FrontSeat;
+            Require((bool)Call(player, "SetAcoustics", true), "Could not reactivate geometry");
+            Call(player, "ApplyMix");
+            yield return null;
+            CapturePulse(probe, Emitter(0), player);
+        }
+        Debug.Log($"AURELIA_PASS: front {front.Length}, balcony {balcony.Length}, early bypass 1, full bypass 0");
+        yield return new ExitPlayMode();
+    }
+
+    private static void CapturePulse(string folder, GameObject emitter, SpatialStemPlayer player)
+    {
+        Require(AkUnitySoundEngine.AddBasePath(folder) == AKRESULT.AK_Success, "Probe base path");
+        var load = player.GetType().Assembly.GetType("LoadedSoundBank").GetMethod("Load");
+        object[] args = { "AureliaProbe", null };
+        using (var bank = (IDisposable)load.Invoke(null, args))
+        {
+            Require(bank != null, "Probe bank load");
+            bool suspend = AkWwiseInitializationSettings.Instance.SuspendAudioDuringFocusLoss;
+            AkWwiseInitializationSettings.Instance.SuspendAudioDuringFocusLoss = false;
+            AkUnitySoundEngine.WakeupFromSuspend();
+            try
+            {
+                void Render(int frames)
+                {
+                    for (int i = 0; i < frames; i++)
+                    {
+                        AkUnitySoundEngine.RenderAudio(true);
+                        Thread.Sleep(20);
+                    }
+                }
+                Render(150); // Flush music and existing tails before a synthetic impulse.
+                foreach (string mode in new[] { "full", "late", "dry", "right", "balcony" })
+                {
+                    Vector3 ear = mode == "right" ? ConcertHall.FrontSeat + 3 * Vector3.right :
+                        mode == "balcony" ? ConcertHall.Balcony : ConcertHall.FrontSeat;
+                    Camera.main.transform.position = ear;
+                    AkUnitySoundEngine.SetObjectPosition(Camera.main.gameObject, ear, Vector3.forward, Vector3.up);
+                    player.GetType().GetField("bypassReflections", Flags).SetValue(player, mode == "late");
+                    player.GetType().GetField("bypassRoom", Flags).SetValue(player, mode == "dry");
+                    Call(player, "ApplyMix");
+                    // The synchronous test loop does not yield to AkGameObj.Update.
+                    foreach (var node in player.GetComponentsInChildren<AkGameObj>())
+                        AkUnitySoundEngine.SetObjectPosition(node.gameObject, node.transform.position,
+                            node.transform.forward, node.transform.up);
+                    Render(15);
+                    string file = Path.GetFullPath($"Logs/aurelia-{mode}.wav");
+                    Require(AkUnitySoundEngine.StartOutputCapture(file) == AKRESULT.AK_Success, "Capture failed");
+                    try
+                    {
+                        Require(AkUnitySoundEngine.PostEvent("Play_AureliaPulse", emitter) != 0, "Impulse post failed");
+                        Render(130);
+                    }
+                    finally { AkUnitySoundEngine.StopOutputCapture(); }
+                    Render(20);
+                    Require(new FileInfo(file).Length > 10000, "No audio in " + file);
+                }
+            }
+            finally { AkWwiseInitializationSettings.Instance.SuspendAudioDuringFocusLoss = suspend; }
+        }
+    }
 
     [UnityTest]
     public IEnumerator EndToEnd()
@@ -85,6 +226,10 @@ public class HallPresetSmoke
         Call(player, "EnterEditor");
         Call(player, "EnterOverview");
         Require(camera.orthographic, "Plan view missing");
+        Require(camera.transform.position == ConcertHall.FrontSeat, "Plan moved listener to roof");
+        var screen = camera.WorldToScreenPoint(new Vector3(0, 1.6f, -6));
+        var ray = camera.ScreenPointToRay(screen);
+        Require(ray.direction.y < -.99f && Mathf.Abs(ray.origin.z + 6) < .01f, "Plan picking broken");
         Call(player, "ExitEditor");
         Require(!camera.orthographic && camera.transform.position == ConcertHall.FrontSeat, "Plan view changed listener");
         VerifyBankOwnership(player);

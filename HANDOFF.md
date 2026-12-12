@@ -1,5 +1,7 @@
 # Cross-device handoff
 
+Dynamic hall audio (2026-12-12) — [Aurelia setup, architecture and impulse tests](docs/aurelia-acoustics.md). After normal song provisioning run `python build_aurelia_bank.py <Ambisonics.wproj> <WwiseConsole.exe> --probe`. The separate Windows and Mac banks are local build outputs. Enable **Aurelia 动态声场** in the Esc mixer. Without that bank existing playback and Hall B remain available.
+
 Concert hall (2026-12-12) — [Aurelia scene, listening positions and validation](docs/concert-hall.md). Open SampleScene and press End for the rear balcony, Home for the front or V for an unobstructed view. All model data is generated on import.
 
 User song import & lab spatial editor (2026-11-29): see [docs/import-songs.md](docs/import-songs.md). The player now merges the lab interactive 3D/overview spatial editor and macOS runtime support (`tools/macos/`) with the governance architecture, and adds runtime **Import New Song** (`导入新歌`) supporting stem folders, GPU/CPU stereo separation (`AudioSeparation-Demo/runtime/python.exe` + `engine/worker.py`, plus GUI fallback), and Wwise-free portable song packages (`song.json` + `SoundBanks/<Platform>/Stems_<id>.bnk`). User songs persist in `<persistentDataPath>/UserSongs/library.json` and load dynamically via `AkUnitySoundEngine.AddBasePath` without modifying `Init.bnk` or `StreamingAssets`.

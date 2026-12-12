@@ -73,7 +73,7 @@ public sealed partial class SpatialStemPlayer
     {
         if (editMode == PlaybackMode && !MixerOpen)
         {
-            if (!ClearView) sourceMap.Draw(stems, minimapRadius, hallPreset);
+            if (!ClearView) sourceMap.Draw(stems, minimapRadius, hallPreset && !DynamicHall, InConcertHall);
             return;
         }
 
@@ -191,12 +191,23 @@ public sealed partial class SpatialStemPlayer
         GUILayout.BeginHorizontal();
         bool bypass = GUILayout.Toggle(bypassEffects, "旁通全部效果", GUI.skin.button);
         bool roomOff = GUILayout.Toggle(bypassRoom, "旁通混响", GUI.skin.button);
-        GUI.enabled = wasEnabled && !hallPreset;
+        GUI.enabled = wasEnabled && !hallPreset && !DynamicHall;
         int preset = GUILayout.Toolbar(roomPreset, StemEffects.RoomLabels);
         GUI.enabled = wasEnabled;
         GUILayout.EndHorizontal();
-        if (hallPreset) GUILayout.Label("音乐厅 B · 2 路早反射 + 6 路空间混响");
+        if (hallPreset && !DynamicHall) GUILayout.Label("音乐厅 B · 2 路早反射 + 6 路空间混响");
         bool changed = bypass != bypassEffects || roomOff != bypassRoom || preset != roomPreset;
+        GUILayout.BeginHorizontal();
+        bool useGeometry = GUILayout.Toggle(DynamicHall, "Aurelia 动态声场", GUI.skin.button);
+        if (useGeometry != DynamicHall && SetAcoustics(useGeometry)) changed = true;
+        if (DynamicHall)
+        {
+            bool earlyOff = GUILayout.Toggle(bypassReflections, "旁通早反射", GUI.skin.button);
+            changed |= earlyOff != bypassReflections;
+            bypassReflections = earlyOff;
+            GUILayout.Label(stems.Length > AureliaRenderer.MaxSources ? "前 12 轨反射 · 全轨混响" : "几何反射 · 1.65 秒混响");
+        }
+        GUILayout.EndHorizontal();
         bypassEffects = bypass;
         bypassRoom = roomOff;
         roomPreset = preset;
@@ -260,7 +271,8 @@ public sealed partial class SpatialStemPlayer
             GUIUtility.ExitGUI();
         }
         GUILayout.EndHorizontal();
-        GUILayout.Label(hallPreset ? "当前：音乐厅 B · 器乐默认静音 · 8 个固定空间返回" : "当前：普通布局");
-        if (hallPreset) GUILayout.Label("E1/E2：侧前反射；R1—R4：侧后混响；R5/R6：上方混响");
+        if (DynamicHall) GUILayout.Label("当前：Aurelia 动态声场 · 反射随音源与听音位移动");
+        else if (hallPreset) GUILayout.Label("音乐厅 B · 2 路早反射 + 6 路空间混响");
+        else GUILayout.Label("当前：普通布局");
     }
 }

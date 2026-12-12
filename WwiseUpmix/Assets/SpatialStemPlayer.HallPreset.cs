@@ -32,7 +32,11 @@ public sealed partial class SpatialStemPlayer
                 muted = muted
             });
         }
-        return new SpatialLayout { version = 2, song = songId, objects = entries.ToArray(), hallPreset = true };
+        return new SpatialLayout
+        {
+            version = 2, song = songId, objects = entries.ToArray(), hallPreset = true,
+            reflectionProfile = DynamicHall ? 1 : 0, bypassReflections = DynamicHall && bypassReflections
+        };
     }
 
     private bool PrepareHall()
@@ -101,21 +105,36 @@ public sealed partial class SpatialStemPlayer
         hallBank = null;
     }
 
-    // Wwise's Unity AkAuxSendArray is capped at four entries. The SDK accepts a variable-size
-    // array, so use its exported setters/size instead of assuming a native struct layout.
-    private sealed class HallSendBuffer : IDisposable
+}
+
+// Wwise's Unity AkAuxSendArray is capped at four entries. The SDK accepts a variable-size
+// array, so use its exported setters/size instead of assuming a native struct layout.
+internal sealed class HallSendBuffer : IDisposable
+{
+    [DllImport("AkUnitySoundEngine", EntryPoint = "CSharp_AkAuxSendValue_Set")]
+    private static extern void SetValue(IntPtr value, ulong listener, uint bus, float gain);
+    [DllImport("AkUnitySoundEngine", EntryPoint = "CSharp_SetGameObjectAuxSendValues")]
+    private static extern int SetValues(ulong emitter, IntPtr values, uint count);
+    private IntPtr buffer;
+    private readonly int stride = AkAuxSendValue.GetSizeOf();
+    private readonly int capacity;
+    public HallSendBuffer(int count)
     {
-        [DllImport("AkUnitySoundEngine", EntryPoint = "CSharp_AkAuxSendValue_Set")]
-        private static extern void SetValue(IntPtr value, ulong listener, uint bus, float gain);
-        [DllImport("AkUnitySoundEngine", EntryPoint = "CSharp_SetGameObjectAuxSendValues")]
-        private static extern int SetValues(ulong emitter, IntPtr values, uint count);
-        private IntPtr buffer;
-        private readonly int stride = AkAuxSendValue.GetSizeOf();
-        public HallSendBuffer(int count) { buffer = Marshal.AllocHGlobal(checked(stride * count)); }
-        public void Set(int i, GameObject listener, uint bus, float gain) =>
-            SetValue(IntPtr.Add(buffer, i * stride), AkUnitySoundEngine.GetAkGameObjectID(listener), bus, gain);
-        public AKRESULT Apply(GameObject emitter, int count) =>
-            (AKRESULT)SetValues(AkUnitySoundEngine.GetAkGameObjectID(emitter), buffer, (uint)count);
-        public void Dispose() { if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer); buffer = IntPtr.Zero; }
+        if (count < 1) throw new ArgumentOutOfRangeException(nameof(count));
+        capacity = count;
+        buffer = Marshal.AllocHGlobal(checked(stride * count));
     }
+    public void Set(int i, GameObject listener, uint bus, float gain)
+    {
+        if (buffer == IntPtr.Zero) throw new ObjectDisposedException(nameof(HallSendBuffer));
+        if ((uint)i >= capacity) throw new ArgumentOutOfRangeException(nameof(i));
+        SetValue(IntPtr.Add(buffer, i * stride), AkUnitySoundEngine.GetAkGameObjectID(listener), bus, gain);
+    }
+    public AKRESULT Apply(GameObject emitter, int count)
+    {
+        if (buffer == IntPtr.Zero) throw new ObjectDisposedException(nameof(HallSendBuffer));
+        if ((uint)count > capacity) throw new ArgumentOutOfRangeException(nameof(count));
+        return (AKRESULT)SetValues(AkUnitySoundEngine.GetAkGameObjectID(emitter), buffer, (uint)count);
+    }
+    public void Dispose() { if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer); buffer = IntPtr.Zero; }
 }

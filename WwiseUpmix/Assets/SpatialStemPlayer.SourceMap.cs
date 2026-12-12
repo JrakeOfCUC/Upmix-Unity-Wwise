@@ -27,7 +27,7 @@ public sealed partial class SpatialStemPlayer
             GUI.color = Color.white;
         }
 
-        public void Draw(Stem[] stems, float minimapRadius, bool hallPreset)
+        public void Draw(Stem[] stems, float minimapRadius, bool hallPreset, bool inHall)
         {
             if (Event.current.type != EventType.Repaint || Legend == null) return;
             Camera camera = Camera.main;
@@ -40,7 +40,6 @@ public sealed partial class SpatialStemPlayer
             }
 
             const float size = 184f;
-            bool inHall = camera.TryGetComponent(out ListenerCameraController controller) && controller.InHall;
             float height = size + 28f + 17f * ((stems.Length + 1) / 2);
             if (inHall) height += 22;
             float scale = Mathf.Min(1f, (Screen.width - 12f) / size, (Screen.height - 12f) / height);

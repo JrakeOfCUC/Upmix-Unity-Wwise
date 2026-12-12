@@ -79,7 +79,7 @@ public sealed partial class SpatialStemPlayer
         }
         for (int i = 0; i < stems.Length; i++)
             if (stems[i].emitter != null) bounds.Encapsulate(stems[i].emitter.transform.position);
-        if (hallPreset)
+        if (hallPreset && !DynamicHall)
             for (int i = 0; i < HallReturns.Length; i++)
                 bounds.Encapsulate(HallReturns[i].Position);
 
@@ -91,9 +91,10 @@ public sealed partial class SpatialStemPlayer
         editCamera.orthographic = true;
         editCamera.orthographicSize = halfHeight;
         editCamera.farClipPlane = Mathf.Max(previousFarClip, altitude - bounds.min.y + 20f);
-        cameraTransform.SetPositionAndRotation(
-            new Vector3(bounds.center.x + halfHeight * aspect * panelFraction, altitude, bounds.center.z),
-            Quaternion.Euler(90f, 0f, 0f));
+        // Move only the view. AkGameObj reads the physical camera transform.
+        var eye = new Vector3(bounds.center.x + halfHeight * aspect * panelFraction, altitude, bounds.center.z);
+        editCamera.worldToCameraMatrix = Matrix4x4.Scale(new Vector3(1, 1, -1)) *
+            Matrix4x4.TRS(eye, Quaternion.Euler(90f, 0f, 0f), Vector3.one).inverse;
 
         heldEmitter = null;
         editorTools = false;
@@ -107,6 +108,7 @@ public sealed partial class SpatialStemPlayer
     {
         if (editCamera != null)
         {
+            editCamera.ResetWorldToCameraMatrix();
             editCamera.transform.SetPositionAndRotation(firstPersonPosition, firstPersonRotation);
             editCamera.orthographic = previousOrthographic;
             editCamera.orthographicSize = previousOrthographicSize;
@@ -354,7 +356,7 @@ public sealed partial class SpatialStemPlayer
 
     private void DrawOverviewMarkers(float scale)
     {
-        if (hallPreset)
+        if (hallPreset && !DynamicHall)
         {
             for (int i = 0; i < HallReturns.Length; i++)
             {

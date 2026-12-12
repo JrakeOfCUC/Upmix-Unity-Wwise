@@ -10,6 +10,14 @@ The governance branch starts at `25b4727` on `codex/spatial-layout-design`. That
 flowchart LR
     Scene[SampleScene] --> Player[SpatialStemPlayer]
     Camera[ListenerCameraController] --> Player
+    Camera --> Venue[ConcertHall]
+    Player --> Venue
+    Player --> Renderer[AureliaRenderer]
+    Renderer --> Solver[HallAcoustics]
+    Renderer --> Bank
+    Renderer --> Sends[HallSendBuffer]
+    Player --> Sends
+    Renderer --> Wwise
     Player --> Label[SpatialStemLabel]
     Player --> Layout[SpatialLayout]
     Player --> Bank[LoadedSoundBank]
@@ -30,6 +38,9 @@ flowchart LR
     Bank --> Wwise
     Wwise --> Native[Platform audio engine]
     Build[build_song_banks.py] --> Songs[song_catalog.py]
+    Acoustics[build_aurelia_bank.py] --> Build
+    Acoustics --> Publish
+    Acoustics --> XML
     UserBuild[build_user_song.py] --> Inspector[stem_inspector.py]
     UserBuild --> Build
     UserBuild --> AuthorFX
@@ -67,6 +78,10 @@ MacOutputSelector compiles only in the macOS standalone player. The mixer, sourc
 | Inputs, cache and publication | build_song_banks.py owns CLI inputs, project preparation and the per-worktree build lock. wwise_work_unit.py owns stable UUIDs and effect slot structure. bank_publication.py validates and installs both platforms and preserves existing Unity metadata. | Two positional CLI arguments. Wwise exit codes 0 and 2 pass to fresh-output validation. Staging and rollback share the destination volume. |
 | Configuration and diagnostics | ProjectSettings and Packages pin Unity configuration. Wwise binaries, source media and authoring project are device inputs. Runtime failures flow to switchError or Unity logging. CLI failures propagate the failing phase to the caller. | The application uses local files and native audio services. This tree contains no application login, remote service retry pipeline, hosted database or user credential store. |
 
+## Dynamic hall routing
+
+[Aurelia design and measurements](aurelia-acoustics.md) cover the optional v2 reflection profile. The player owns transport, dry gain and EQ. It chooses one wet path per emitter. Ordinary rooms, Hall B and Aurelia never stack. The renderer owns its auxiliary listeners, capped native buffer and optional bank. Its geometry solver only uses Unity math and hall dimensions. The source map reads the player's cached venue state, keeping camera input dependencies one-way. Overview mode changes the view matrix while retaining the physical listener pose.
+
 ## Decisions and migration progress
 
 | Batch | Alternatives reviewed and decision |
@@ -83,7 +98,7 @@ MacOutputSelector compiles only in the macOS standalone player. The mixer, sourc
 
 1. Run `python -B -m unittest discover -s tests` from the repository root. The suite exercises the shared authoring contract, metadata preservation, stale output, lock contention and rollback. Regenerate edited data definitions before committing them with their projections.
 2. Provision the exact Editor, Wwise binaries and media described in HANDOFF.md. Generate the two platform bank sets with the normal CLI. The final Windows development-machine check compared all 20 output files, totaling 5,751,173,364 bytes, with the previous playable checkout using SHA-256.
-3. Run the Unity Editor with `-batchmode -nographics -wwiseEnableWithNoGraphics -runTests -testPlatform EditMode -testFilter HallPresetSmoke -projectPath <WwiseUpmix> -testResults <xml>`. Require one passed test. The harness exercises native ownership, eight spatial sends, bypass, disk create/replace/read, invalid import rollback, paused track and song switches, append/remove and legacy restore.
+3. Generate the optional bank with `build_aurelia_bank.py` before running both tests. Run the Unity Editor with `-batchmode -nographics -wwiseEnableWithNoGraphics -runTests -testPlatform EditMode -testFilter HallPresetSmoke -projectPath <WwiseUpmix> -testResults <xml>`. Require two passes. In addition to dynamic routing, the harness exercises native ownership, eight legacy sends, bypass, disk create/replace/read, invalid import rollback, paused track and song switches, append/remove and legacy restore. For a legacy-only checkout use the filter `HallPresetSmoke.EndToEnd`.
 4. Compile the Windows and macOS standalone players. Run the following once against each built player's managed Assembly-CSharp.dll. The verifier groups nested types with their owning component and checks references in base types, interfaces, fields, signatures, locals and method instructions. A deliberately injected reverse edge was rejected during validation.
 
 ```powershell

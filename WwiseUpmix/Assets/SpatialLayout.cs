@@ -32,7 +32,8 @@ internal sealed class SpatialLayout
 
     public bool HasMixSettings()
     {
-        if (hasMix || roomPreset != 0 || bypassEffects || bypassRoom || bypassReflections || reflectionProfile != 0)
+        // A route alone is not a mix snapshot. Song changes retain per-track levels.
+        if (hasMix || roomPreset != 0 || bypassEffects || bypassRoom)
             return true;
         if (objects == null) return false;
         for (int i = 0; i < objects.Length; i++)
