@@ -1,5 +1,7 @@
 # Cross-device handoff
 
+Concert hall (2026-12-12) — [Aurelia scene, listening positions and validation](docs/concert-hall.md). Open SampleScene and press End for the rear balcony, Home for the front or V for an unobstructed view. All model data is generated on import.
+
 User song import & lab spatial editor (2026-11-29): see [docs/import-songs.md](docs/import-songs.md). The player now merges the lab interactive 3D/overview spatial editor and macOS runtime support (`tools/macos/`) with the governance architecture, and adds runtime **Import New Song** (`导入新歌`) supporting stem folders, GPU/CPU stereo separation (`AudioSeparation-Demo/runtime/python.exe` + `engine/worker.py`, plus GUI fallback), and Wwise-free portable song packages (`song.json` + `SoundBanks/<Platform>/Stems_<id>.bnk`). User songs persist in `<persistentDataPath>/UserSongs/library.json` and load dynamically via `AkUnitySoundEngine.AddBasePath` without modifying `Init.bnk` or `StreamingAssets`.
 
 Spatial layout preset (2026-11-28): see `docs/spatial-layout/README.md`. In the running app, press Esc, open the spatial editor, and choose the Hall B preset. It includes the stage layout, two early reflections and six wet returns. Generate the new `SpatialHallPreset.bnk` along with the song banks before use. The design JSON is not a runtime import file; use the app's Save Layout function for version-2 runtime layouts.

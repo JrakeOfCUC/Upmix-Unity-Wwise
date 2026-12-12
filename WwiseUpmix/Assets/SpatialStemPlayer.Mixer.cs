@@ -5,6 +5,22 @@ public sealed partial class SpatialStemPlayer
 {
     private readonly SourceMap sourceMap = new SourceMap();
     public bool MixerOpen { get; set; }
+    public bool ClearView { get; private set; }
+
+    public void SetClearView(bool clear)
+    {
+        if (ClearView == clear) return;
+        ClearView = clear;
+        foreach (var stem in stems)
+        {
+            if (!stem.emitter) continue;
+            var label = stem.emitter.GetComponentInChildren<SpatialStemLabel>(true);
+            if (!label) continue;
+            label.enabled = !clear;
+            if (label.TryGetComponent(out MeshRenderer marker)) marker.forceRenderingOff = clear;
+        }
+    }
+
     private Vector2 mixerScroll;
     private const int PickerClosed = -2;
     private int picker = PickerClosed;
@@ -57,7 +73,7 @@ public sealed partial class SpatialStemPlayer
     {
         if (editMode == PlaybackMode && !MixerOpen)
         {
-            sourceMap.Draw(stems, minimapRadius, hallPreset);
+            if (!ClearView) sourceMap.Draw(stems, minimapRadius, hallPreset);
             return;
         }
 

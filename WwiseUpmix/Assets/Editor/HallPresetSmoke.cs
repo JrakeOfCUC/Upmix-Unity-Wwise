@@ -67,6 +67,26 @@ public class HallPresetSmoke
     {
         Require(AkUnitySoundEngine.IsInitialized(), "Wwise initialization failed");
         var player = UnityEngine.Object.FindObjectOfType<SpatialStemPlayer>();
+        var camera = Camera.main;
+        Require(camera.GetComponent<ListenerCameraController>().InHall, "Hall missing in play mode");
+        Require(camera.transform.position == ConcertHall.FrontSeat, "Listener origin changed");
+        Require(ConcertHall.ListeningPosition(ConcertHall.Balcony, true) == ConcertHall.Balcony,
+            "Balcony outside listening area");
+        var markers = UnityEngine.Object.FindObjectsOfType<SpatialStemLabel>();
+        Require(markers.Length > 0, "Missing source markers");
+        var before = PlaybackIds(player);
+        player.SetClearView(true);
+        foreach (var marker in markers)
+            Require(!marker.enabled && marker.GetComponent<MeshRenderer>().forceRenderingOff, "Marker still visible");
+        player.SetClearView(false);
+        foreach (var marker in markers)
+            Require(marker.enabled && !marker.GetComponent<MeshRenderer>().forceRenderingOff, "Marker not restored");
+        Require(Array.TrueForAll(PlaybackIds(player), id => Array.IndexOf(before, id) >= 0), "Clear view changed playback");
+        Call(player, "EnterEditor");
+        Call(player, "EnterOverview");
+        Require(camera.orthographic, "Plan view missing");
+        Call(player, "ExitEditor");
+        Require(!camera.orthographic && camera.transform.position == ConcertHall.FrontSeat, "Plan view changed listener");
         VerifyBankOwnership(player);
         Pump();
         var song = Field(player, "layoutSong");

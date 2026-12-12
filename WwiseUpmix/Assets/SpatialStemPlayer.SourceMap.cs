@@ -40,7 +40,9 @@ public sealed partial class SpatialStemPlayer
             }
 
             const float size = 184f;
+            bool inHall = camera.TryGetComponent(out ListenerCameraController controller) && controller.InHall;
             float height = size + 28f + 17f * ((stems.Length + 1) / 2);
+            if (inHall) height += 22;
             float scale = Mathf.Min(1f, (Screen.width - 12f) / size, (Screen.height - 12f) / height);
             if (scale <= 0f) return;
             Matrix4x4 previousMatrix = GUI.matrix;
@@ -51,6 +53,21 @@ public sealed partial class SpatialStemPlayer
                 Screen.height - height * scale - 6f, 0), Quaternion.identity, new Vector3(scale, scale, 1));
             MapRect(new Rect(0, 0, size, height), new Color(0.04f, 0.08f, 0.11f, 0.92f));
             float range = Mathf.Max(0.1f, minimapRadius);
+            if (inHall)
+            {
+                // Fit the stage even from the dress circle. Keep the saved radius unchanged.
+                void Include(Vector3 world)
+                {
+                    Vector3 delta = world - camera.transform.position;
+                    delta.y = 0;
+                    range = Mathf.Max(range, Mathf.Ceil(delta.magnitude));
+                }
+                foreach (var stem in stems)
+                    if (stem.emitter && stem.emitter.activeInHierarchy) Include(stem.emitter.transform.position);
+                if (hallPreset)
+                    foreach (var send in HallReturns) Include(send.Position);
+                GUI.Label(new Rect(8, height - 21, size - 16, 18), "Home 前排   End 楼座   V 隐藏", mapText);
+            }
             GUI.Label(new Rect(8, 4, size - 16, 18), $"音源方位   ·   {range:0.#} m", mapText);
 
             Vector2 center = new Vector2(size / 2, 24 + size / 2);
