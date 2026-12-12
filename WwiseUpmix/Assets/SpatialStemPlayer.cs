@@ -41,6 +41,10 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         [NonSerialized] public bool bypassEq;
         [NonSerialized] public float roomSend;
         [NonSerialized] public float wetGain;
+        [NonSerialized] public StageSource anchor;
+        [NonSerialized] public SourceProfile profile;
+        [NonSerialized] public float dryGain, appliedGain;
+        public Vector3 Axis => anchor ? -anchor.transform.forward : Vector3.zero;
     }
 
     [SerializeField] private Stem[] stems;
@@ -57,6 +61,8 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
     private bool bypassReflections;
     private AureliaRenderer acoustics;
     private ConcertHall concertHall;
+    private readonly Dictionary<string, StageSource> stage = new Dictionary<string, StageSource>();
+    private string stageWarning;
     private bool InConcertHall => concertHall && concertHall.isActiveAndEnabled;
     private bool DynamicHall => acoustics != null;
     private int venuePreset;
@@ -85,7 +91,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
                 bank = info.Bank,
                 eventSuffix = info.EventSuffix,
                 roles = roles.ToArray(),
-                muteInstrumentalByDefault = false,
+                muteInstrumentalByDefault = true,
                 isUserSong = false,
             };
         }
@@ -113,12 +119,28 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         InitializeSongLibrary();
         concertHall = FindObjectOfType<ConcertHall>();
         string initialSongId = startupSong.ToString();
+        var initialSong = songLibrary.FindById(initialSongId);
+        if (InConcertHall)
+        {
+            foreach (var origin in concertHall.GetComponentsInChildren<StageSource>())
+                stage.Add(origin.track, origin);
+            EnableStageAudio(AkBasePathGetter.Get().SoundBankBasePath);
+        }
         for (int i = 0; i < stems.Length; i++)
         {
             var marker = stems[i].emitter.GetComponentInChildren<SpatialStemLabel>();
             stems[i].label = marker != null ? marker.DisplayName : stems[i].emitter.name;
             stems[i].song = initialSongId;
-            stems[i].roomSend = 0.12f;
+            stems[i].profile = SourceProfile.For(stems[i].eventName);
+            stems[i].roomSend = stems[i].profile.room;
+            stems[i].muted = initialSong != null && initialSong.DefaultMute(SongRecord.RoleFromEvent(stems[i].eventName));
+            BindSource(ref stems[i], InConcertHall);
+            if (InConcertHall && !stems[i].anchor)
+            {
+                int slot = Array.FindIndex(HallStage, s => s.Track == stems[i].eventName);
+                if (slot >= 0) stems[i].emitter.transform.position = HallStage[slot].Position;
+                stageWarning = "舞台缺少发声点，请重新导入 Aurelia.hallmap";
+            }
         }
 
         catalog = (Stem[])stems.Clone();
@@ -127,7 +149,6 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         initialMinimapRadius = minimapRadius;
 
         // Ensure only emitters for roles the startup song actually has remain active.
-        var initialSong = songLibrary.FindById(initialSongId);
         if (initialSong != null && initialSong.roles != null && initialSong.roles.Length < stems.Length)
         {
             var filtered = new List<Stem>(stems.Length);
@@ -242,6 +263,56 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         ApplyMix();
     }
 
+    private void EnableStageAudio(string bankFolder)
+    {
+        roomPreset = 1; // StemHall remains available when the optional bank is absent.
+        stageWarning = null;
+        if (DynamicHall) return;
+        if (string.IsNullOrEmpty(bankFolder) || !File.Exists(Path.Combine(bankFolder, "AureliaAcoustics.bnk")))
+        {
+            stageWarning = "未安装 AureliaAcoustics.bnk，已使用音乐厅混响";
+            return;
+        }
+        if (!SetAcoustics(true))
+        {
+            stageWarning = "已使用音乐厅混响 · " + switchError;
+            Debug.LogWarning(stageWarning, this);
+        }
+    }
+
+    private static void FollowModel(ref Stem stem)
+    {
+        if (!stem.anchor) return;
+        var node = stem.emitter.transform;
+        var position = stem.anchor.transform.position;
+        if (node.position == position) return;
+        node.position = position;
+        // AkGameObj.Update may already have run this frame. Set the position before posting audio.
+        AkUnitySoundEngine.SetObjectPosition(stem.emitter, position, node.forward, node.up);
+    }
+
+    private void BindSource(ref Stem stem, bool follow)
+    {
+        stem.anchor = null;
+        if (follow && stage.TryGetValue(stem.eventName, out var origin) && origin)
+        {
+            stem.anchor = origin;
+            FollowModel(ref stem);
+        }
+        var sound = stem.emitter.GetComponent<AkGameObj>();
+        if (sound) sound.ScalingFactor = stem.profile.range;
+    }
+
+    private void RestoreStage()
+    {
+        if (!InstallLayout(BuildDefaultLayout(layoutSong), layoutSong, false)) return;
+        venuePreset = 0;
+        if (!InConcertHall) return;
+        bypassReflections = false;
+        EnableStageAudio(AkBasePathGetter.Get().SoundBankBasePath);
+        ApplyMix();
+    }
+
     private SpatialLayout BuildDefaultLayout(string songId)
     {
         SongRecord info = songLibrary != null ? songLibrary.FindById(songId) : null;
@@ -251,17 +322,17 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
             var def = defaultLayout.objects[i];
             string role = SongRecord.RoleFromEvent(def.track);
             if (info != null && !info.HasRole(role)) continue;
-            bool muteInst = info != null && info.muteInstrumentalByDefault &&
-                string.Equals(role, "Instrumental", StringComparison.OrdinalIgnoreCase);
             entries.Add(new SpatialLayout.Entry
             {
                 track = def.track,
                 sourceSong = songId,
                 position = def.position,
-                muted = muteInst
+                followStage = def.followStage,
+                muted = info != null && info.DefaultMute(role)
             });
         }
-        return new SpatialLayout { version = 2, song = songId, objects = entries.ToArray() };
+        return new SpatialLayout { version = 2, song = songId, objects = entries.ToArray(),
+            reflectionProfile = DynamicHall ? 1 : 0, bypassReflections = DynamicHall && bypassReflections };
     }
 
     private void SwitchSong(int target, string songId)
@@ -276,8 +347,6 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         if (target == WholeSong)
         {
             SpatialLayout layout = hallPreset ? MakeHallLayout(songId) : BuildDefaultLayout(songId);
-            layout.reflectionProfile = DynamicHall ? 1 : 0;
-            layout.bypassReflections = bypassReflections;
             if (InstallLayout(layout, songId, false, false))
             {
                 layoutSong = songId;
@@ -335,9 +404,8 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
             stems[i].wetGain = 0;
             bool audible = !stem.muted && (!anySolo || stem.solo);
             float gain = audible ? Mathf.Pow(10f, stem.decibels / 20f) : 0f;
-            var result = AkUnitySoundEngine.SetGameObjectOutputBusVolume(stem.emitter, listener, gain);
-            if (result != AKRESULT.AK_Success)
-                Debug.LogWarning($"Could not set {stem.eventName} gain: {result}", this);
+            stems[i].dryGain = gain;
+            UpdateDirect(ref stems[i], listener, true);
             if (!loadedBanks.ContainsKey(stem.song) || EventFor(stem, stem.song) == null) continue;
             var eq = bypassEffects || stem.bypassEq ? Vector3.zero : stem.eqDb;
             for (int band = 0; band < StemEffects.EqBands.Length; band++)
@@ -363,8 +431,27 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         UpdateAcoustics(true);
     }
 
+    private void UpdateDirect(ref Stem stem, GameObject listener, bool force)
+    {
+        float gain = stem.dryGain * stem.profile.Radiation(stem.Axis,
+            listener.transform.position - stem.emitter.transform.position);
+        if (!force && Mathf.Abs(stem.appliedGain - gain) < .00001f) return;
+        var result = AkUnitySoundEngine.SetGameObjectOutputBusVolume(stem.emitter, listener, gain);
+        if (result == AKRESULT.AK_Success) stem.appliedGain = gain;
+        else Debug.LogWarning($"Could not set {stem.eventName} gain: {result}", this);
+    }
+
     private void LateUpdate()
     {
+        if (catalog == null) return;
+        var main = Camera.main;
+        if (!main) return;
+        var listener = main.gameObject;
+        for (int i = 0; i < stems.Length; i++)
+        {
+            FollowModel(ref stems[i]);
+            UpdateDirect(ref stems[i], listener, false);
+        }
         if (DynamicHall && !paused && !bypassEffects && !bypassRoom) UpdateAcoustics(false);
     }
 
@@ -375,7 +462,8 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
         {
             if (!acoustics.BeginUpdate(force, out bool moved)) return;
             for (int i = 0; i < stems.Length; i++)
-                acoustics.Route(i, stems[i].emitter, stems[i].wetGain, bypassReflections, moved);
+                acoustics.Route(i, stems[i].emitter, stems[i].wetGain, bypassReflections, moved,
+                    stems[i].profile, stems[i].Axis);
         }
         catch (Exception ex)
         {
@@ -399,6 +487,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
             if (!Camera.main || !InConcertHall)
                 throw new InvalidOperationException("场景中缺少音乐厅或监听器");
             acoustics = new AureliaRenderer(Camera.main, transform);
+            stageWarning = null;
             switchError = null;
             return true;
         }
@@ -465,6 +554,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
 
     private void PlaceVenueStem(int index, Vector3 position, float send)
     {
+        stems[index].anchor = null;
         stems[index].emitter.transform.position = position;
         stems[index].roomSend = send;
     }
@@ -487,6 +577,7 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
                 track = s.eventName,
                 sourceSong = s.song,
                 position = s.emitter.transform.position,
+                followStage = s.anchor != null,
                 muted = s.muted,
                 decibels = s.decibels,
                 solo = s.solo,
@@ -572,6 +663,8 @@ public sealed partial class SpatialStemPlayer : MonoBehaviour
                 stem.emitter = Instantiate(stem.emitter, layout.objects[i].position, stem.emitter.transform.rotation, transform);
                 created[i] = stem;
                 stem.emitter.SetActive(true);
+                BindSource(ref stem, layout.version == 2 && layout.objects[i].followStage);
+                created[i] = stem;
                 if (active && evt != null && !TryPostAt(stem, source, ms, out created[i].playingId))
                     throw new IOException("无法将音源同步到当前播放位置。");
             }

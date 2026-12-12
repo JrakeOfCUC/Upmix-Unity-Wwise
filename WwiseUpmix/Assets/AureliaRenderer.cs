@@ -15,6 +15,7 @@ internal sealed class AureliaRenderer : IDisposable
     private readonly GameObject root;
     private readonly GameObject[] returns = new GameObject[MaxSources * Surfaces];
     private readonly Vector3[] sources = new Vector3[MaxSources];
+    private readonly Vector3[] axes = new Vector3[MaxSources];
     private Vector3 previousEar;
     private float nextUpdate;
 
@@ -84,12 +85,14 @@ internal sealed class AureliaRenderer : IDisposable
         return -30 - 1.5f * (meters - 16);
     }
 
-    internal void Route(int index, GameObject emitter, float wet, bool earlyOff, bool force)
+    internal void Route(int index, GameObject emitter, float wet, bool earlyOff, bool force,
+        SourceProfile profile, Vector3 axis)
     {
         var source = emitter.transform.position;
-        if (!force && (index >= MaxSources || (sources[index] - source).sqrMagnitude < .0004f)) return;
+        if (!force && (index >= MaxSources ||
+            ((sources[index] - source).sqrMagnitude < .0004f && axes[index] == axis))) return;
         int count = 0;
-        if (index < MaxSources) sources[index] = source;
+        if (index < MaxSources) { sources[index] = source; axes[index] = axis; }
         if (wet > 0)
         {
             // The existing template ties game-defined wet attenuation to the dry curve.
@@ -106,9 +109,10 @@ internal sealed class AureliaRenderer : IDisposable
                     var node = Return(index * Surfaces + wall, path.hit);
                     int low = Mathf.FloorToInt(path.milliseconds);
                     float blend = path.milliseconds - low;
-                    float correction = Attenuation(distance) - Attenuation(Vector3.Distance(source, path.hit));
+                    Vector3 ray = path.hit - source;
+                    float correction = Attenuation(distance / profile.range) - Attenuation(ray.magnitude / profile.range);
                     float trim = Mathf.Pow(10, Mathf.Clamp(correction, -24, 12) / 20);
-                    float gain = Mathf.Min(.8f, wet * 3.2f * path.gain * trim);
+                    float gain = Mathf.Min(.8f, wet * 3.2f * path.gain * profile.Radiation(axis, ray) * trim);
                     sends.Set(count++, node, delays[low], gain * (1 - blend));
                     if (blend > .0001f) sends.Set(count++, node, delays[low + 1], gain * blend);
                 }

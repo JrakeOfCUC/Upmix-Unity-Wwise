@@ -62,6 +62,8 @@ public class HallPresetSmoke
         var player = UnityEngine.Object.FindObjectOfType<SpatialStemPlayer>();
         var camera = Camera.main;
         var song = Field(player, "layoutSong");
+        Require(Field(player, "acoustics") != null, "Aurelia must be the default when provisioned");
+        VerifyModelStage(player, song);
         var layout = Call(player, "MakeHallLayout", song);
         Require((bool)Call(player, "InstallLayout", layout, song, false, true), "Stage setup failed");
         var original = PlaybackIds(player);
@@ -138,6 +140,57 @@ public class HallPresetSmoke
         yield return new ExitPlayMode();
     }
 
+    private static void VerifyModelStage(SpatialStemPlayer player, object song)
+    {
+        Pump();
+        var tracks = (Array)Field(player, "stems");
+        Require(tracks.Length == 8 && (int)Field(player, "roomPreset") == 1, "Wrong startup mix");
+        object Get(int i, string key) => tracks.GetValue(i).GetType().GetField(key).GetValue(tracks.GetValue(i));
+        var scales = new System.Collections.Generic.HashSet<float>();
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            var origin = (StageSource)Get(i, "anchor");
+            var emitter = (GameObject)Get(i, "emitter");
+            Require(origin && origin.track == (string)Get(i, "eventName") &&
+                origin.transform.position == emitter.transform.position && origin.transform.position.z > ConcertHall.Lip,
+                "Unbound startup voice " + i);
+            scales.Add(emitter.GetComponent<AkGameObj>().ScalingFactor);
+            Require((bool)Get(i, "muted") == (i == 7) && (ReadBuses(emitter).Length == 0) == (i == 7),
+                "Startup backing overlap or lost instrument " + i);
+        }
+        Require(scales.Count >= 7, "Per-instrument ranges lost");
+        var piano = (StageSource)Get(5, "anchor");
+        var start = piano.transform.position;
+        piano.transform.position += Vector3.right * .35f;
+        Call(player, "LateUpdate");
+        Require(((GameObject)Get(5, "emitter")).transform.position == piano.transform.position, "Model motion lost");
+        Call(player, "SelectEmitter", 5);
+        player.GetType().GetField("editX", Flags).SetValue(player, "-2.58");
+        Call(player, "ApplyEmitterPosition");
+        piano.transform.position = start;
+        Call(player, "LateUpdate");
+        Require(Get(5, "anchor") == null && Mathf.Abs(((GameObject)Get(5, "emitter")).transform.position.x + 2.58f) < .001f,
+            "Position edit was overridden by model");
+        var layout = Call(player, "CaptureLayout");
+        var copy = JsonUtility.FromJson(JsonUtility.ToJson(layout), layout.GetType());
+        Require((bool)Call(player, "InstallLayout", copy, song, false, true), "Model layout restore failed");
+        tracks = (Array)Field(player, "stems");
+        Require(Get(5, "anchor") == null && Get(0, "anchor") != null, "Binding flags lost");
+        Call(player, "SwitchSong", -1, "FurElise");
+        tracks = (Array)Field(player, "stems");
+        Require(tracks.Length == 7 && Get(4, "anchor") != null && (bool)Get(6, "muted"), "Partial song mapping");
+        Call(player, "SwitchSong", -1, song);
+        tracks = (Array)Field(player, "stems");
+        Require(tracks.Length == 8 && Get(5, "anchor") != null && (bool)Get(7, "muted"), "Song switch lost stage");
+        var record = Activator.CreateInstance(player.GetType().Assembly.GetType("SongRecord"));
+        record.GetType().GetField("roles").SetValue(record, new[] { "Vocal", "Instrumental" });
+        record.GetType().GetField("muteInstrumentalByDefault").SetValue(record, true);
+        Require(!(bool)record.GetType().GetMethod("DefaultMute").Invoke(record, new object[] { "Instrumental" }),
+            "Two-track song lost its only backing");
+        Pump();
+        Debug.Log("STAGE_PASS: eight anchors, seven ranges, dry/wet mute, editor detach, restore, partial song and backing");
+    }
+
     private static void CapturePulse(string folder, GameObject emitter, SpatialStemPlayer player)
     {
         Require(AkUnitySoundEngine.AddBasePath(folder) == AKRESULT.AK_Success, "Probe base path");
@@ -160,14 +213,35 @@ public class HallPresetSmoke
                     }
                 }
                 Render(150); // Flush music and existing tails before a synthetic impulse.
-                foreach (string mode in new[] { "full", "late", "dry", "right", "balcony" })
+                foreach (string mode in new[] { "full", "late", "dry", "right", "balcony",
+                    "stage", "bass", "guitar", "rear" })
                 {
+                    if (mode == "stage")
+                    {
+                        var song = Field(player, "layoutSong");
+                        Require((bool)Call(player, "InstallLayout", Call(player, "BuildDefaultLayout", song),
+                            song, false, false), "Probe stage restore");
+                        AkUnitySoundEngine.StopAll();
+                        var lead = ((Array)Field(player, "stems")).GetValue(0);
+                        emitter = (GameObject)lead.GetType().GetField("emitter").GetValue(lead);
+                        Render(150);
+                    }
+                    bool cabinet = mode == "bass" || mode == "guitar" || mode == "rear";
+                    if (cabinet)
+                    {
+                        var track = ((Array)Field(player, "stems")).GetValue(mode == "bass" ? 2 : 4);
+                        emitter = (GameObject)track.GetType().GetField("emitter").GetValue(track);
+                        var anchor = (StageSource)track.GetType().GetField("anchor").GetValue(track);
+                        anchor.transform.SetPositionAndRotation(new Vector3(0, 1, -3),
+                            Quaternion.Euler(0, mode == "rear" ? 180 : 0, 0));
+                        Call(player, "LateUpdate");
+                    }
                     Vector3 ear = mode == "right" ? ConcertHall.FrontSeat + 3 * Vector3.right :
                         mode == "balcony" ? ConcertHall.Balcony : ConcertHall.FrontSeat;
                     Camera.main.transform.position = ear;
                     AkUnitySoundEngine.SetObjectPosition(Camera.main.gameObject, ear, Vector3.forward, Vector3.up);
                     player.GetType().GetField("bypassReflections", Flags).SetValue(player, mode == "late");
-                    player.GetType().GetField("bypassRoom", Flags).SetValue(player, mode == "dry");
+                    player.GetType().GetField("bypassRoom", Flags).SetValue(player, mode == "dry" || cabinet);
                     Call(player, "ApplyMix");
                     // The synchronous test loop does not yield to AkGameObj.Update.
                     foreach (var node in player.GetComponentsInChildren<AkGameObj>())
@@ -297,6 +371,14 @@ public class HallPresetSmoke
         Require(!camera.orthographic && camera.transform.position == ConcertHall.FrontSeat, "Plan view changed listener");
         VerifyBankOwnership(player);
         Pump();
+        Call(player, "SetAcoustics", false);
+        Call(player, "EnableStageAudio", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        Call(player, "ApplyMix");
+        Pump();
+        var firstTrack = ((Array)Field(player, "stems")).GetValue(0);
+        var fallback = ReadBuses((GameObject)firstTrack.GetType().GetField("emitter").GetValue(firstTrack));
+        Require(Field(player, "acoustics") == null && fallback.Length == 1 &&
+            fallback[0] == AkUnitySoundEngine.GetIDFromString("StemHall"), "Missing bank did not fall back to StemHall");
         var song = Field(player, "layoutSong");
         object initial = Call(player, "CaptureLayout");
         var preset = Call(player, "MakeHallLayout", song);

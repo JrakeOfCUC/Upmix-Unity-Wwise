@@ -25,6 +25,14 @@ internal sealed class SongRecord
         return false;
     }
 
+    // Only mute a composite backing when there are separate instrumental parts.
+    // Imported songs retain the overlap choice recorded during import.
+    public bool DefaultMute(string role)
+    {
+        return role == "Instrumental" && muteInstrumentalByDefault &&
+            (HasRole("Drums") || HasRole("Bass") || HasRole("Piano") || HasRole("Guitar") || HasRole("Other"));
+    }
+
     public static string RoleFromEvent(string baseEventName)
     {
         const string prefix = "Play_Stem_";

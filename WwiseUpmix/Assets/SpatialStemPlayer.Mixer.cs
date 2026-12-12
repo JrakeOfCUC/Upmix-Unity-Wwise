@@ -53,10 +53,13 @@ public sealed partial class SpatialStemPlayer
     {
         GUILayout.BeginHorizontal();
         GUILayout.Label("场地预设", GUILayout.Width(70));
+        bool model = InConcertHall && stems.Length > 0 && System.Array.TrueForAll(stems, s => s.anchor != null);
+        bool stageLayout = InConcertHall && GUILayout.Button(model ? "模型舞台（已选）" : "模型舞台");
         bool hall = GUILayout.Button(!hallPreset && venuePreset == 1 ? "音乐厅（已选）" : "音乐厅");
         bool concert = GUILayout.Button(!hallPreset && venuePreset == 2 ? "演唱会（已选）" : "演唱会");
         bool hallB = GUILayout.Button(hallPreset ? "音乐厅 B（已选）" : "音乐厅 B");
         GUILayout.EndHorizontal();
+        if (stageLayout) { RestoreStage(); return true; }
         if (hall) { ApplyVenuePreset(1); return true; }
         if (concert) { ApplyVenuePreset(2); return true; }
         if (hallB)
@@ -187,6 +190,7 @@ public sealed partial class SpatialStemPlayer
             if (GUILayout.Button("关闭选曲")) picker = PickerClosed;
         }
         if (switchError != null) GUILayout.Label(switchError);
+        if (stageWarning != null && !hallPreset && roomPreset == 1) GUILayout.Label(stageWarning);
         mixerScroll = GUILayout.BeginScrollView(mixerScroll);
         GUILayout.BeginHorizontal();
         bool bypass = GUILayout.Toggle(bypassEffects, "旁通全部效果", GUI.skin.button);
@@ -266,8 +270,7 @@ public sealed partial class SpatialStemPlayer
         }
         if (GUILayout.Button("恢复初始布局"))
         {
-            venuePreset = 0;
-            InstallLayout(BuildDefaultLayout(layoutSong), layoutSong, false);
+            RestoreStage();
             GUIUtility.ExitGUI();
         }
         GUILayout.EndHorizontal();

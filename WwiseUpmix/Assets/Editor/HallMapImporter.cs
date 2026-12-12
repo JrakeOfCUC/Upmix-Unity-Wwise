@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 using static UnityEngine.Mathf;
 using static ConcertHall;
 
-[ScriptedImporter(4, "hallmap")]
+[ScriptedImporter(6, "hallmap")]
 public sealed partial class HallMapImporter : ScriptedImporter
 {
     [System.Serializable]
@@ -30,11 +30,13 @@ public sealed partial class HallMapImporter : ScriptedImporter
         ctx.AddObjectToAsset("finish", interior);
         ctx.AddObjectToAsset("canopy", canopy);
 
-        Mesh BuildMesh(string label, System.Action build, bool castsOnStage = false)
+        Mesh BuildMesh(string label, System.Action build, bool castsOnStage = false, Vector3 pivot = default)
         {
             frame = Matrix4x4.identity;
             build();
             if (castsOnStage) BakeStageOcclusion();
+            if (pivot != Vector3.zero)
+                for (int i = 0; i < vertices.Count; i++) vertices[i] -= pivot;
             var mesh = new Mesh { name = label, indexFormat = vertices.Count < 65535 ? IndexFormat.UInt16 : IndexFormat.UInt32 };
             mesh.SetVertices(vertices);
             mesh.SetColors(colors);
@@ -87,8 +89,24 @@ public sealed partial class HallMapImporter : ScriptedImporter
             group.size = 1; // Measure by seat height rather than the width of the row.
         }
         Section("Recital platform", Platform);
-        Section("Grand piano", Piano, castsOnStage: true);
-        Section("Chamber ensemble", Ensemble, castsOnStage: true);
+        // Bake shadows in hall space, then give each model its own acoustic pivot.
+        void Instrument(string label, string role, Vector3 origin, System.Action build)
+        {
+            var part = Attach(root.transform, label, BuildMesh(label, build, true, origin), interior);
+            part.transform.localPosition = origin;
+            part.gameObject.AddComponent<StageSource>().track = "Play_Stem_" + role;
+        }
+        Instrument("Grand piano", "Piano", PianoFrame.MultiplyPoint3x4(new Vector3(-.14f,.93f,.13f)), Piano);
+        Instrument("Chamber ensemble", "Other", ChairFrame(0).MultiplyPoint3x4(new Vector3(0,.94f,.28f)), Ensemble);
+        Instrument("Lead microphone", "Vocal", LeadMic, () => Microphone(LeadMic, -1));
+        Instrument("Harmony microphone", "Harmony", HarmonyMic, () => Microphone(HarmonyMic, 1));
+        Instrument("Drum kit", "Drums", DrumKit + Vector3.up * .81f, Drums);
+        Instrument("Bass cabinet", "Bass", BassStand + Vector3.up * .49f, () => Cabinet(BassStand, true));
+        Instrument("Guitar cabinet", "Guitar", GuitarStand + Vector3.up * .42f, () => Cabinet(GuitarStand, false));
+        var backing = new GameObject("Backing track");
+        backing.transform.SetParent(root.transform, false);
+        backing.transform.localPosition = new Vector3(0, 1.3f, -4.8f);
+        backing.AddComponent<StageSource>().track = "Play_Stem_Instrumental";
         Section("Organ case", Organ);
         Section("Acoustic walls", Walls);
         Section("Dress circle", Gallery, true);

@@ -4,13 +4,13 @@
 
 [优化前同机位](concert-hall/baseline.jpg) · [钢琴近景](concert-hall/piano.jpg) · [俯视平面](concert-hall/plan.jpg)
 
-在 Unity 2022.3.62f3c1 打开 `WwiseUpmix/Assets/Scenes/SampleScene.unity`。等待导入完成，层级里的 Aurelia 是整个厅体。场景沿用主相机、Wwise 监听器和初始音源，运行后即可看到。听音需要另外准备 [Wwise 本机插件与音库](spatial-layout/README.md)。
+在 Unity 2022.3.62f3c1 打开 `WwiseUpmix/Assets/Scenes/SampleScene.unity`。等待导入完成，层级里的 Aurelia 是整个厅体。运行时播放器会把场景里的音源模板绑定到舞台模型。听音需要另外准备 [Wwise 本机插件与音库](spatial-layout/README.md)。
 
 ## 移动听音测试
 
 ![角色在中央过道行走，Unity 第三人称渲染](concert-hall/walking.jpg)
 
-默认第一人称。播放时单击游戏画面锁定鼠标。要比较两个座位，先按 Esc 开启「Aurelia 动态声场」，再按 Esc 返回播放。在池座按 E 入座，用方向键选择位置，按 Shift+1 记录。按 End 到后楼座，按 Shift+2 记录。交替按 1、2 复听同一首歌的不同位置。切换听音点不会重播歌曲或跳转时间。左下角显示区域、耳位坐标和朝向，便于复测。
+默认第一人称。播放时单击游戏画面锁定鼠标。要比较两个座位，先按 Esc 确认「Aurelia 动态声场」已开启，再按 Esc 返回播放。在池座按 E 入座，用方向键选择位置，按 Shift+1 记录。按 End 到后楼座，按 Shift+2 记录。交替按 1、2 复听同一首歌的不同位置。切换听音点不会重播歌曲或跳转时间。左下角显示区域、耳位坐标和朝向，便于复测。
 
 | 播放状态按键 | 功能 |
 | --- | --- |
@@ -31,7 +31,7 @@
 
 模型在导入时生成，行走和坐姿由关节驱动。跟拍只改渲染视图，脚步和身体动作不附加音效或监听器晃动。可用 `HallPresetSmoke` 验证移动边界、耳位、坐姿、A/B 返回及 Wwise 反射更新。下方 `HallPreview.Render` 也会输出 walking、listening、upper-seat 和 front-reference 四张角色检查图。
 
-这是原创厅体，未复刻指定场馆。模型本身不会启动额外音源。按 Esc 开启 [Aurelia 动态声场](aurelia-acoustics.md) 后，声学计算使用厅体尺寸和简化的有限反射面，移动音源或切换座位会更新反射方向和延时。关闭后恢复原有布局的 Wwise 发送。
+这是原创厅体，未复刻指定场馆。模型本身不会启动额外音源。安装音库后默认启用 [Aurelia 动态声场](aurelia-acoustics.md)，声学计算使用厅体尺寸和简化的有限反射面，移动音源或切换座位会更新反射方向和延时。关闭后恢复所选布局的 Wwise 发送。
 
 ## 跨设备复现
 

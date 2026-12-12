@@ -32,7 +32,7 @@ def energy(samples):
 
 def check(directory):
     takes = {name: read_capture(directory / f'aurelia-{name}.wav')
-             for name in ('full', 'dry', 'late', 'right', 'balcony')}
+             for name in ('full', 'dry', 'late', 'right', 'balcony', 'stage', 'bass', 'guitar', 'rear')}
     for name, samples in takes.items():
         direct = energy(samples[:96])
         peaks = [i for i in range(2, 85) if peak(samples, i, i + 1) > 3]
@@ -55,6 +55,18 @@ def check(directory):
     for ms, channel in ((25, 1), (41, 0)):
         if peak(right, ms, ms + 2, channel) <= 2 * peak(right, ms, ms + 2, 1 - channel):
             raise ValueError(f'Incorrect side-wall direction at {ms} ms')
+    # The model microphone is at a different height and depth than fixed Hall B.
+    stage = takes['stage']
+    if min(peak(stage, 29, 31), peak(stage, 36, 38), peak(stage, 100, 400)) < 10:
+        raise ValueError('Model stage lost ceiling, side-wall or diffuse returns')
+    if peak(stage, 37, 38) <= peak(stage, 36, 37):
+        raise ValueError('Model stage still using the fixed Hall B vocal position')
+    # Same signal, same 7 m distance. Isolate range scaling, then rotate only the cabinet.
+    bass, guitar, rear = (peak(takes[name], 0, 1) for name in ('bass', 'guitar', 'rear'))
+    if not 1.35 < bass / guitar < 1.50 or not .37 < rear / guitar < .39:
+        raise ValueError('Unexpected Wwise distance scaling or rear radiation')
+    print(f'Bass vs guitar {20 * math.log10(bass/guitar):+.2f} dB, '
+          f'guitar rear vs front {20 * math.log10(rear/guitar):+.2f} dB')
 
 
 if __name__ == '__main__':

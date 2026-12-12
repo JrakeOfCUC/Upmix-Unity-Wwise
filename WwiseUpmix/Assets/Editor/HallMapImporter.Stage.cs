@@ -89,12 +89,17 @@ public sealed partial class HallMapImporter
         }
     }
 
+    private static Matrix4x4 ChairFrame(int pair) =>
+        Pose(2.43f + pair * 1.61f, StageHeight, -3.26f - pair * 1.01f, -139 + pair * 24);
+
+    private static Matrix4x4 PianoFrame => Pose(PianoBase.x, PianoBase.y, PianoBase.z, PianoAngle);
+
     private void Ensemble()
     {
         for (int pair = 0; pair < 2; pair++)
         {
             // Aim the scores inward towards the centre of the platform.
-            var seat = Pose(2.43f + pair * 1.61f, StageHeight, -3.26f - pair * 1.01f, -139 + pair * 24);
+            var seat = ChairFrame(pair);
             frame = seat;
             Round(Ink, 0, .46f, 0, .46f, .073f, .43f, .075f, 5, .017f);
             for (int side = -1; side <= 1; side += 2)
@@ -122,7 +127,7 @@ public sealed partial class HallMapImporter
 
     private void Piano()
     {
-        var body = Pose(-3.68f, StageHeight, -4.32f, 57);
+        var body = PianoFrame;
         frame = body;
         void Rim(float y, float h)
         {

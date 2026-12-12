@@ -207,6 +207,7 @@ public sealed partial class SpatialStemPlayer
     private void UpdateGrab(float scroll)
     {
         if (heldEmitter == null) return;
+        stems[selected].anchor = null;
         heldDistance = Mathf.Max(0f, heldDistance + scroll * 0.35f);
         heldEmitter.transform.position = editCamera.transform.position + editCamera.transform.forward * heldDistance;
     }
@@ -234,6 +235,7 @@ public sealed partial class SpatialStemPlayer
             switchError = "请输入有效的 X、Y、Z 坐标（米）。";
             return;
         }
+        stems[selected].anchor = null;
         stems[selected].emitter.transform.position = new Vector3(x, y, z);
         switchError = "位置已更新。";
     }
@@ -457,12 +459,18 @@ public sealed partial class SpatialStemPlayer
     {
         GUILayout.BeginArea(area, GUI.skin.window);
         GUILayout.Label("音源位置   ·   " + sourceMap.Legend[selected]);
-        GUILayout.Label("世界坐标（米）");
+        GUILayout.Label(stems[selected].anchor ? "已绑定模型 · 手动移动将解除绑定" : "世界坐标（米）");
         editX = DrawCoordinate("X", editX);
         editY = DrawCoordinate("Y", editY);
         editZ = DrawCoordinate("Z", editZ);
         GUILayout.BeginHorizontal();
         if (GUILayout.Button("应用位置", GUILayout.Height(27))) ApplyEmitterPosition();
+        if (stage.ContainsKey(stems[selected].eventName) && GUILayout.Button("跟随模型", GUILayout.Height(27)))
+        {
+            BindSource(ref stems[selected], true);
+            SelectEmitter(selected);
+            ApplyMix();
+        }
         if (GUILayout.Button("移除音源", GUILayout.Height(27)))
         {
             RemoveSelectedEmitter();

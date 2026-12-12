@@ -5,6 +5,19 @@ using UnityEngine;
 
 public static class HallPreview
 {
+    private static void VerifyEmitters(ConcertHall hall)
+    {
+        var anchors = hall.GetComponentsInChildren<StageSource>();
+        if (anchors.Length != 8) throw new InvalidDataException("Incomplete model stage");
+        foreach (var anchor in anchors)
+        {
+            var emitter = GameObject.Find("Spatial Stems/" + anchor.track.Substring("Play_Stem_".Length));
+            if (!emitter) throw new InvalidDataException("Missing stem " + anchor.track);
+            if (emitter.transform.position != anchor.transform.position)
+                throw new InvalidDataException("Editor marker differs from stage model " + anchor.track);
+        }
+    }
+
     // Batch-only validation in a disposable scene. Never save the preview camera or hidden markers.
     public static void Render()
     {
@@ -68,12 +81,16 @@ public static class HallPreview
             File.WriteAllBytes("Logs/" + label + ".jpg", pixels.EncodeToJPG(93));
             RenderTexture.active = null;
         }
+        // Batch preview does not run Start. Keep the editor markers aligned with playback.
+        VerifyEmitters(hall);
         Shot("listener");
         Benchmark("listener");
         camera.transform.SetPositionAndRotation(ConcertHall.Balcony, Quaternion.Euler(10, 0, 0));
         Shot("balcony");
         foreach (var item in Object.FindObjectsOfType<SpatialStemLabel>())
             item.gameObject.SetActive(false);
+        camera.transform.SetPositionAndRotation(new Vector3(.1f, 2.38f, -10.5f), Quaternion.Euler(8,0,0));
+        Shot("model-stage");
         var rig = hall.GetComponentInChildren<ListeningAvatar>(true);
         void ListenerShot(string name, Vector3 ear, float yaw, bool seated, bool upper)
         {

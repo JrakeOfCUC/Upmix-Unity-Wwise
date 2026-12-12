@@ -10,6 +10,13 @@ public sealed class ConcertHall : MonoBehaviour
 
     public static readonly Vector3 FrontSeat = new Vector3(0, 1, -10);
     public static readonly Vector3 Balcony = new Vector3(0, 5.62f, -20.38f);
+    public static readonly Vector3 LeadMic = new Vector3(0, 1.96f, -6.32f);
+    public static readonly Vector3 HarmonyMic = new Vector3(1.43f, 1.91f, -5.06f);
+    public static readonly Vector3 BassStand = new Vector3(-1.76f, StageHeight, -5.78f);
+    public static readonly Vector3 GuitarStand = new Vector3(3.26f, StageHeight, -5.98f);
+    public static readonly Vector3 DrumKit = new Vector3(0, StageHeight, -3.58f);
+    public static readonly Vector3 PianoBase = new Vector3(-3.68f, StageHeight, -4.32f);
+    public const float PianoAngle = 57;
 
     public const float StandingEar = 1.63f, GalleryFloor = 4.21f;
     public const int SeatsPerSide = 8, GallerySeats = 19;
@@ -36,7 +43,12 @@ public sealed class ConcertHall : MonoBehaviour
         if (p.z < Lip - .55f) return true;
         if (x > 5.75f) return false;
         // Grand piano and bench, then the two chairs and music stands.
-        var piano = Quaternion.Euler(0, -57, 0) * (p - new Vector3(-3.68f, 0, -4.32f));
+        bool Near(Vector3 center, float radius) =>
+            (p.x-center.x)*(p.x-center.x) + (p.z-center.z)*(p.z-center.z) < radius*radius;
+        if (Near(LeadMic + Vector3.left * .56f, .41f) || Near(HarmonyMic + Vector3.right * .56f, .41f) ||
+            Near(BassStand, .54f) || Near(GuitarStand, .54f) ||
+            (x < 1.21f && p.z > DrumKit.z - .99f)) return false;
+        var piano = Quaternion.Euler(0, -PianoAngle, 0) * (p - PianoBase);
         if (Mathf.Abs(piano.x) < 1.09f && piano.z > -1.91f && piano.z < 1.52f) return false;
         if (p.x > 1.45f && p.x < 3.02f && p.z > -4.36f) return false;
         return !(p.x > 2.91f && p.x < 4.63f && p.z > -5.13f && p.z < -3.66f);

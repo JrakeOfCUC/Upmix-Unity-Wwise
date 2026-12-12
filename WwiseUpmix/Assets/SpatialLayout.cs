@@ -11,6 +11,7 @@ internal sealed class SpatialLayout
         public string track;
         public string sourceSong;
         public Vector3 position;
+        public bool followStage;
         public bool muted;
         public float decibels;
         public bool solo;

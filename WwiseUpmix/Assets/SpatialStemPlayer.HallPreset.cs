@@ -19,11 +19,7 @@ public sealed partial class SpatialStemPlayer
         {
             string role = SongRecord.RoleFromEvent(HallStage[i].Track);
             if (info != null && !info.HasRole(role)) continue;
-            bool muted = HallStage[i].Muted;
-            if (string.Equals(role, "Instrumental", StringComparison.OrdinalIgnoreCase) &&
-                info != null && !info.muteInstrumentalByDefault &&
-                info.roles != null && info.roles.Length <= 2)
-                muted = false;
+            bool muted = info != null ? info.DefaultMute(role) : HallStage[i].Muted;
             entries.Add(new SpatialLayout.Entry
             {
                 track = HallStage[i].Track,
