@@ -24,9 +24,9 @@ public sealed partial class HallMapImporter
     private void SeatRow(bool distant)
     {
         for (int side = -1; side <= 1; side += 2)
-        for (int j = 0; j < 8; j++)
+        for (int j = 0; j < SeatsPerSide; j++)
         {
-            frame = Pose(side * (1.24f + j * .61f), 0, 0, -side * j * 1.8f);
+            frame = Pose(side * SeatX(j), 0, 0, side * SeatYaw(j));
             if (!distant)
             {
                 Chair();
@@ -94,7 +94,7 @@ public sealed partial class HallMapImporter
             }
         }
         frame = Pose(0, 0, -19.8f);
-        Balcony(12.4f, 3.2f, 19);
+        Balcony(12.4f, 3.2f, GallerySeats);
         for (int s = -1; s <= 1; s += 2)
         {
             frame = Pose(s * 6.2f, 0, -14.5f, -90 * s);

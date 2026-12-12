@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 using static UnityEngine.Mathf;
 using static ConcertHall;
 
-[ScriptedImporter(3, "hallmap")]
+[ScriptedImporter(4, "hallmap")]
 public sealed partial class HallMapImporter : ScriptedImporter
 {
     [System.Serializable]
@@ -97,6 +97,26 @@ public sealed partial class HallMapImporter : ScriptedImporter
         ctx.AddObjectToAsset("glow", glow);
         Attach(root.transform, "Practical lights", BuildMesh("Diffusion", Halos), glow);
         FinishBake(ctx, interior, canopy);
+        // Bake the articulated listener once. Left and right limbs share mesh assets.
+        var listener = new GameObject("Listener • monitor engineer");
+        listener.transform.SetParent(root.transform, false);
+        var rig = listener.AddComponent<ListeningAvatar>();
+        Transform Part(string label, System.Action build) =>
+            Attach(listener.transform, label, BuildMesh(label, build), interior).transform;
+        Transform[] Pair(string label, System.Action build)
+        {
+            var mesh = BuildMesh(label, build);
+            return new[] { Attach(listener.transform, label + " L", mesh, interior).transform,
+                Attach(listener.transform, label + " R", mesh, interior).transform };
+        }
+        rig.jacket = Part("Field jacket", Jacket);
+        rig.head = Part("Headphones", Headphones);
+        rig.sleeves = Pair("Sleeve", Sleeve);
+        rig.arms = Pair("Forearm", Forearm);
+        rig.thighs = Pair("Trouser", Trouser);
+        rig.shins = Pair("Shin", Shin);
+        rig.shoes = Pair("Sneaker", Sneaker);
+        listener.SetActive(false);
     }
 
     // Vertex RGB stores the finish in sRGB. Alpha selects its response in HallInterior.

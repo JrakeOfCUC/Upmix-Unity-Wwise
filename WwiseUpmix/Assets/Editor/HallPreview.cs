@@ -74,6 +74,23 @@ public static class HallPreview
         Shot("balcony");
         foreach (var item in Object.FindObjectsOfType<SpatialStemLabel>())
             item.gameObject.SetActive(false);
+        var rig = hall.GetComponentInChildren<ListeningAvatar>(true);
+        void ListenerShot(string name, Vector3 ear, float yaw, bool seated, bool upper)
+        {
+            float pitch = upper ? 10 : 0;
+            camera.transform.SetPositionAndRotation(ear, Quaternion.Euler(pitch, yaw, 0));
+            rig.Pose(ear, ConcertHall.Floor(ear, upper), yaw, pitch, seated,
+                seated || ear == ConcertHall.FrontSeat ? Vector2.zero : Vector2.up * .19f, .2f);
+            if (!ListeningAvatar.Follow(camera, upper)) throw new InvalidDataException("No follow view");
+            Shot(name);
+            camera.ResetWorldToCameraMatrix();
+            rig.gameObject.SetActive(false);
+        }
+        ListenerShot("walking", ConcertHall.Walk(ConcertHall.FrontSeat, Vector3.back * 4, false), 0, false, false);
+        ListenerShot("listening", new Vector3(ConcertHall.SeatX(3), 1.32f + 3 * ConcertHall.Rise,
+            ConcertHall.FirstRow - 3 * ConcertHall.Pitch), ConcertHall.SeatYaw(3), true, false);
+        ListenerShot("upper-seat", ConcertHall.Balcony, 0, true, true);
+        ListenerShot("front-reference", ConcertHall.FrontSeat, 0, false, false);
         camera.transform.SetPositionAndRotation(new Vector3(2.7f, 4.89f, -19.38f), Quaternion.Euler(10,-10,0));
         Shot("gallery");
         Benchmark("gallery");

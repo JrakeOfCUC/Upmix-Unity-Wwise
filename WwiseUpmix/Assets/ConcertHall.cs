@@ -11,19 +11,49 @@ public sealed class ConcertHall : MonoBehaviour
     public static readonly Vector3 FrontSeat = new Vector3(0, 1, -10);
     public static readonly Vector3 Balcony = new Vector3(0, 5.62f, -20.38f);
 
-    // Playback can pass through seat rows for A/B listening. Keep the ear above the
-    // raked floor and inside the room. The spatial editor retains its free camera.
-    public static Vector3 ListeningPosition(Vector3 p, bool balcony)
+    public const float StandingEar = 1.63f, GalleryFloor = 4.21f;
+    public const int SeatsPerSide = 8, GallerySeats = 19;
+    public static float SeatX(int column) => 1.24f + column * .61f;
+    public static float SeatYaw(int column) => -column * 1.8f;
+    public static float GalleryX(int column) => 12.4f * ((column + .5f) / GallerySeats - .5f);
+
+    // Keep the acoustic ear on a continuous slope between the 115 mm treads.
+    public static float Floor(Vector3 p, bool balcony)
     {
-        if (balcony)
-            return new Vector3(Mathf.Clamp(p.x, -5.9f, 5.9f), Balcony.y, Mathf.Clamp(p.z, Back + .5f, -20.1f));
-        p.x = Mathf.Clamp(p.x, -HalfWidth + .65f, HalfWidth - .65f);
-        p.z = Mathf.Clamp(p.z, Back + .7f, -2.5f);
+        if (balcony) return GalleryFloor;
         float rake = Mathf.Clamp((FirstRow - p.z) / Pitch, 0, Rows - 1) * Rise;
-        // Blend from the seated reference to standing ear height on the platform.
-        float stage = Mathf.SmoothStep(0, StageHeight + .65f, (p.z - Lip + 1.5f) / 1.5f)
-            * Mathf.SmoothStep(0, 1, (6.9f - Mathf.Abs(p.x)) / .7f);
-        p.y = 1f + stage + rake;
+        return rake + StageHeight * Mathf.SmoothStep(0, 1, (p.z - Lip + .57f) / .62f);
+    }
+
+    // Footprints include shoulder clearance. Separate axes allow sliding along an aisle.
+    public static bool Walkable(Vector3 p, bool balcony)
+    {
+        float x = Mathf.Abs(p.x);
+        if (balcony) return x <= 5.8f && p.z >= -22.35f && p.z <= -21.18f;
+        if (x > 7.22f || p.z < Back + .65f || p.z > -2.6f) return false;
+        if (p.z < FirstRow + .65f && p.z > FirstRow - (Rows - 1) * Pitch - .66f)
+            return x <= .62f || x >= 6.18f;
+        if (p.z < Lip - .55f) return true;
+        if (x > 5.75f) return false;
+        // Grand piano and bench, then the two chairs and music stands.
+        var piano = Quaternion.Euler(0, -57, 0) * (p - new Vector3(-3.68f, 0, -4.32f));
+        if (Mathf.Abs(piano.x) < 1.09f && piano.z > -1.91f && piano.z < 1.52f) return false;
+        if (p.x > 1.45f && p.x < 3.02f && p.z > -4.36f) return false;
+        return !(p.x > 2.91f && p.x < 4.63f && p.z > -5.13f && p.z < -3.66f);
+    }
+
+    public static Vector3 Walk(Vector3 p, Vector3 delta, bool balcony)
+    {
+        int steps = Mathf.Max(1, Mathf.CeilToInt(delta.magnitude / .12f));
+        delta /= steps;
+        for (int i = 0; i < steps; i++)
+        {
+            Vector3 next = p + Vector3.right * delta.x;
+            if (Walkable(next, balcony)) p = next;
+            next = p + Vector3.forward * delta.z;
+            if (Walkable(next, balcony)) p = next;
+        }
+        p.y = Floor(p, balcony) + StandingEar;
         return p;
     }
 }

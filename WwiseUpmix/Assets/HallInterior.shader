@@ -19,6 +19,7 @@ Shader "Upmix/Hall Interior"
 
             sampler2D _StageShadow, _Grain;
             float _Overhead;
+            float4 _AureliaLeftFoot, _AureliaRightFoot;
             struct Varyings
             {
                 float4 pos : SV_POSITION;
@@ -128,6 +129,14 @@ Shader "Upmix/Hall Interior"
                     float strip = exp(-.035 * (reflected.z + 2) * (reflected.z + 2));
                     float pool = .5 + .5 * cos(reflected.x * 1.65);
                     rgb += warm * .25 * pool * pool * strip * deck * saturate(n.y);
+                }
+                // Local contact on the stepped decks, with no extra camera or shadow map.
+                if (_AureliaLeftFoot.w > 0 && n.y > .8 && abs(p.y - _AureliaLeftFoot.y) < .18)
+                {
+                    float2 a = p.xz - _AureliaLeftFoot.xz, b = p.xz - _AureliaRightFoot.xz;
+                    float2 d = float2(dot(a,a), dot(b,b));
+                    float contact = dot(exp2(-d * 39), float2(_AureliaLeftFoot.w, _AureliaRightFoot.w));
+                    rgb *= 1 - min(.78, .57 * contact + .16 * exp2(-min(d.x, d.y) * 6));
                 }
                 return float4(rgb, 1);
             }

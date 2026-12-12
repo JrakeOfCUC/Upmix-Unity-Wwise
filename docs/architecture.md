@@ -11,6 +11,8 @@ flowchart LR
     Scene[SampleScene] --> Player[SpatialStemPlayer]
     Camera[ListenerCameraController] --> Player
     Camera --> Venue[ConcertHall]
+    Camera --> Avatar[ListeningAvatar]
+    Avatar --> Venue
     Player --> Venue
     Player --> Renderer[AureliaRenderer]
     Renderer --> Solver[HallAcoustics]
@@ -77,6 +79,10 @@ MacOutputSelector compiles only in the macOS standalone player. The mixer, sourc
 | Device and native resource lifetime | LoadedSoundBank distinguishes owned and borrowed loads. MacOutputSelector owns output selection, speaker-test bank, playing ID and callback. HallPreset owns return objects and the native send buffer. | Only the owner unloads a bank. Native sends use the SDK's element size and setters for eight entries. Ordinary room sends continue to use the integration array. |
 | Inputs, cache and publication | build_song_banks.py owns CLI inputs, project preparation and the per-worktree build lock. wwise_work_unit.py owns stable UUIDs and effect slot structure. bank_publication.py validates and installs both platforms and preserves existing Unity metadata. | Two positional CLI arguments. Wwise exit codes 0 and 2 pass to fresh-output validation. Staging and rollback share the destination volume. |
 | Configuration and diagnostics | ProjectSettings and Packages pin Unity configuration. Wwise binaries, source media and authoring project are device inputs. Runtime failures flow to switchError or Unity logging. CLI failures propagate the failing phase to the caller. | The application uses local files and native audio services. This tree contains no application login, remote service retry pipeline, hosted database or user credential store. |
+
+## Listening player
+
+ListenerCameraController owns the physical ear pose, keyboard input, seat selection and two session bookmarks. ConcertHall supplies the walkable areas and seat spacing used by the model importer and the player. ListeningAvatar renders the imported joints and sets the view matrix for third person. The main camera transform remains the Wwise listener. First person, clear view and the spatial editor hide the rig. The animation adds no footsteps or head motion to the audio path.
 
 ## Dynamic hall routing
 

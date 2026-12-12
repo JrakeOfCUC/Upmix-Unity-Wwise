@@ -84,11 +84,25 @@ public class HallPresetSmoke
         Require(Array.IndexOf(offset, Bus("Tap25")) >= 0 && Array.IndexOf(offset, Bus("Tap42")) >= 0,
             "Source motion did not update side-wall delays");
         vocal.transform.position = start;
-        camera.transform.position = ConcertHall.Balcony;
+        var driver = camera.GetComponent<ListenerCameraController>();
+        Call(driver, "Reference", true);
         yield return new WaitForSecondsRealtime(.12f);
         Pump();
         var balcony = ReadBuses(vocal);
         Require(Array.IndexOf(balcony, Bus("Tap36")) < 0 && balcony.Length > 1, "Balcony paths unchanged");
+        Call(driver, "Bookmark", 1, true);
+        Call(driver, "Reference", false);
+        Call(driver, "ToggleSeat");
+        Call(driver, "Sit", 6, 13);
+        yield return new WaitForSecondsRealtime(.12f);
+        Pump();
+        var middle = ReadBuses(vocal);
+        Require(middle.Length > 1 && string.Join(",", middle) != string.Join(",", balcony),
+            "Seat selection did not refresh acoustic paths");
+        Call(driver, "Bookmark", 1, false);
+        yield return new WaitForSecondsRealtime(.12f);
+        Pump();
+        Require(string.Join(",", ReadBuses(vocal)) == string.Join(",", balcony), "Bookmark did not restore acoustic paths");
         var saved = Call(player, "CaptureLayout");
         Require(JsonUtility.ToJson(saved).Contains("\"reflectionProfile\":1"), "Profile not saved");
         player.GetType().GetField("bypassReflections", Flags).SetValue(player, true);
@@ -204,6 +218,56 @@ public class HallPresetSmoke
             Require((AKRESULT)args[1] == AKRESULT.AK_Success, "Owner did not release the bank");
     }
 
+    private static void VerifyListener(Camera camera)
+    {
+        var driver = camera.GetComponent<ListenerCameraController>();
+        var rig = UnityEngine.Object.FindObjectOfType<ConcertHall>().GetComponentInChildren<ListeningAvatar>(true);
+        Require(rig && !rig.gameObject.activeSelf, "Expected hidden first-person rig");
+        void Walk(Vector2 direction, float dt, bool slow = false) => Call(driver, "Move", direction, dt, slow);
+        Walk(Vector2.down, .02f);
+        Require(camera.transform.position.y > 1 && camera.transform.position.y < 1.06f, "Sudden jump on stand");
+        Call(driver, "Reference", false);
+        Walk(Vector2.down, 3);
+        var aisle = camera.transform.position;
+        Require(Mathf.Abs(aisle.z + 14.5f) < .01f && aisle.y > 2, "Aisle elevation or speed");
+        Walk(Vector2.right, 2);
+        Require(camera.transform.position.x <= .63f, "Walked through chairs");
+        Call(driver, "ToggleSeat");
+        Call(driver, "Sit", 5, 12);
+        var seat = camera.transform.position;
+        var rotation = camera.transform.rotation;
+        Call(driver, "Bookmark", 0, true);
+        Call(driver, "Reference", true);
+        Require(camera.transform.position == ConcertHall.Balcony, "Balcony reference changed");
+        Walk(Vector2.right, 1, true);
+        Require(Mathf.Abs(camera.transform.position.x - .36f) < .01f, "Precision walking speed");
+        Call(driver, "Bookmark", 1, true);
+        Call(driver, "Bookmark", 0, false);
+        Require(camera.transform.position == seat && camera.transform.rotation == rotation, "Lost seat pose");
+        var third = driver.GetType().GetField("thirdPerson", Flags);
+        third.SetValue(driver, true);
+        Call(driver, "LateUpdate");
+        Require(rig.gameObject.activeSelf && rig.GetComponentsInChildren<MeshRenderer>().Length == 12 &&
+            rig.head.position == seat && camera.transform.position == seat &&
+            Vector3.Distance(camera.cameraToWorldMatrix.MultiplyPoint3x4(Vector3.zero), seat) > 1,
+            "Third-person view moved the listener or rig");
+        third.SetValue(driver, false);
+        Call(driver, "LateUpdate");
+        Require(!rig.gameObject.activeSelf && Vector3.Distance(camera.cameraToWorldMatrix.MultiplyPoint3x4(Vector3.zero), seat) < .001f,
+            "First-person view did not reset");
+        Call(driver, "ToggleSeat");
+        Require(ConcertHall.Walkable(camera.transform.position, false), "Returned to blocked aisle");
+        Call(driver, "Bookmark", 1, false);
+        Require(ConcertHall.Walkable(camera.transform.position, true), "Lost gallery aisle");
+        Call(driver, "Reference", false);
+        Walk(Vector2.up, 3);
+        Require(Mathf.Abs(camera.transform.position.y - ConcertHall.StandingEar - ConcertHall.StageHeight) < .001f,
+            "Stage height");
+        Walk(Vector2.left, 5);
+        Require(camera.transform.position.x > -3.68f, "Walked through grand piano");
+        Call(driver, "Reference", false);
+    }
+
     private static void Verify()
     {
         Require(AkUnitySoundEngine.IsInitialized(), "Wwise initialization failed");
@@ -211,8 +275,7 @@ public class HallPresetSmoke
         var camera = Camera.main;
         Require(camera.GetComponent<ListenerCameraController>().InHall, "Hall missing in play mode");
         Require(camera.transform.position == ConcertHall.FrontSeat, "Listener origin changed");
-        Require(ConcertHall.ListeningPosition(ConcertHall.Balcony, true) == ConcertHall.Balcony,
-            "Balcony outside listening area");
+        VerifyListener(camera);
         var markers = UnityEngine.Object.FindObjectsOfType<SpatialStemLabel>();
         Require(markers.Length > 0, "Missing source markers");
         var before = PlaybackIds(player);

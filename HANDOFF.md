@@ -1,5 +1,7 @@
 # Cross-device handoff
 
+Listening player (2026-12-12) — [controls, movement limits and A/B test](docs/concert-hall.md). Open SampleScene and play. Press C for the headphone-wearing listener, E to sit, arrows to change seats and Shift+1/2 to store two poses. The rig is imported with Aurelia.hallmap by importer version 4. Reimport that asset if the old hall is still cached. No external character package or extra listener is needed.
+
 Dynamic hall audio (2026-12-12) — [Aurelia setup, architecture and impulse tests](docs/aurelia-acoustics.md). After normal song provisioning run `python build_aurelia_bank.py <Ambisonics.wproj> <WwiseConsole.exe> --probe`. The separate Windows and Mac banks are local build outputs. Enable **Aurelia 动态声场** in the Esc mixer. Without that bank existing playback and Hall B remain available.
 
 Concert hall (2026-12-12) — [Aurelia scene, listening positions and validation](docs/concert-hall.md). Open SampleScene and press End for the rear balcony, Home for the front or V for an unobstructed view. All model data is generated on import.
